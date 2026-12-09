@@ -66,6 +66,17 @@ input[type=text]{font:16px Archivo,sans-serif;padding:7px 8px;border:2px solid v
 .steps span.on{background:var(--mus);opacity:1}.steps span.done{opacity:.8;background:#d8ead5}
 .fbar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:#fff;padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;z-index:5;font-weight:600}
 .fbar .btn{box-shadow:none}
+.fbar.big{flex-direction:column;gap:8px;padding-top:12px;font-size:15px}
+.btn.go{font-size:18px;padding:12px 22px;min-width:220px;background:var(--red);color:#fff;border-color:#fff;animation:glow 1.4s ease-in-out infinite}
+.card .btn.go{border-color:var(--ink)}
+@keyframes glow{50%{box-shadow:0 0 0 5px rgba(224,165,38,.75)}}
+.msgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.msc{border:2px solid var(--ink);border-left:10px solid var(--mc,var(--line));border-radius:8px;padding:7px 9px;background:#fff;font-size:13px;display:flex;flex-direction:column;gap:3px}
+.msc b{font-size:14px}
+.msc small{font-weight:700;font-size:12px}
+.msc.open{border-left-color:var(--teal)}.msc.open small{color:var(--teal)}
+.msc.now{background:#fff6d6}
+.msc.closed{opacity:.5}
 .ovl{position:fixed;inset:0;background:rgba(42,36,32,.6);display:flex;justify-content:center;align-items:flex-start;padding:16px 10px;overflow:auto;z-index:9}
 .ovl .card{max-width:720px;width:100%}
 .log{font-size:12px;color:var(--mut);max-height:260px;overflow:auto}

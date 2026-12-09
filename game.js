@@ -1186,7 +1186,7 @@ function renderInner() {
 function mastHTML() {
   const ph = {setupPlace:'Setup: restaurants', setupReserve:'Setup: reserve cards', restructure:'1 Restructuring', order:'2 Order of business', work:'3 Working 9 to 5', payday:'4–5 Dinner & payday', summary:'6–7 Marketing & clean-up', over:'Game over'}[G.phase];
   return `<div class="mast"><div><h1>Drive-Thru Dynasty</h1><div class="sub">Turn ${G.round || '–'} · ${ph}</div></div>
-  <div class="row"><span class="sub">Bank ${G.breaks >= 2 ? 'broke' : '$' + G.bank}${G.breaks === 1 ? ' (broke once)' : ''} · CEO slots ${G.ceoSlots}</span><button class="btn sm plain" onclick="UI.rules=1;render()">Rules</button><button class="btn sm plain" onclick="UI.menu=1;render()">Menu</button></div></div>`;
+  <div class="row"><span class="sub">Bank ${G.breaks >= 2 ? 'broke' : '$' + G.bank}${G.breaks === 1 ? ' (broke once)' : ''} · CEO slots ${G.ceoSlots}</span><button class="btn sm" onclick="UI.msv=1;render()">Milestones <b>${msOpenCount()}</b></button><button class="btn sm plain" onclick="UI.rules=1;render()">Rules</button><button class="btn sm plain" onclick="UI.menu=1;render()">Menu</button></div></div>`;
 }
 function plHTML(p) {
   const cur = activeHuman() === p || (G.phase === 'work' && G.ti < G.order.length && curP() === p) || (G.seq && G.seq[G.si] === p.i && G.phase !== 'work');
@@ -1312,7 +1312,7 @@ function fbarHTML() {
     const extra = pd.air ? `<button class="btn sm ${pd.dir === 'row' ? 'red' : 'plain'}" onclick="uiAir('row')">Rows</button><button class="btn sm ${pd.dir === 'col' ? 'red' : 'plain'}" onclick="uiAir('col')">Columns</button>` : '';
     const mk = UI.mk[UI.camp], tile = G.campTiles.find(t => t.no === mk.no);
     const n = campHouses(tile.type === 'airplane' ? {type:'airplane', ...airBand()} : {type:tile.type, x:pd.x, y:pd.y}).length;
-    return `<div class="fbar">${extra} Reaches ${n} house${n === 1 ? '' : 's'} <button class="btn sm red" onclick="uiConfirm()">Start campaign</button>${cancel}</div>`;
+    return `<div class="fbar big"><div class="row" style="justify-content:center">${extra}<span>${CAMPN[tile.type]} #${tile.no} for ${GN[mk.g].toLowerCase()} · reaches <b>${n}</b> house${n === 1 ? '' : 's'}${n ? '' : ' (try another spot)'}</span></div><div class="row" style="justify-content:center;width:100%"><button class="btn red go" onclick="uiConfirm()">Start campaign</button>${cancel}</div></div>`;
   }
   if (m === 'house') return `<div class="fbar">Shape ${pd.hi + 1}/${pd.hopts.length} <button class="btn sm plain" onclick="UI.pend.hi=(UI.pend.hi+1)%UI.pend.hopts.length;render()">Next shape</button><button class="btn sm red" onclick="uiConfirm()">Build house</button>${cancel}</div>`;
   if (m === 'garden') return `<div class="fbar">Side ${pd.gi + 1}/${pd.gs.length} <button class="btn sm plain" onclick="uiCycleG()">Other side</button><button class="btn sm red" onclick="uiConfirm()">Add garden</button>${cancel}</div>`;
@@ -1408,7 +1408,8 @@ function workHTML(p) {
         h += `<div class="mut">${CAMPD[tile.type]}${tile.type === 'radio' && has(p, 'radio') ? ' (Adds 2 per house.)' : ''}</div>`;
         h += `<div>${GOODS.map(g => `<button class="chip ${mk.g === g ? 'on' : ''}" onclick="uiMkSet(${e.u},'g','${g}')">${GN[g]}</button>`).join('')}</div>`;
         h += `<div>Duration: ${[...Array(d.dur).keys()].map(k => `<button class="chip ${mk.dur === k + 1 ? 'on' : ''}" onclick="uiMkSet(${e.u},'dur',${k + 1})">${k + 1}</button>`).join('')}${has(p, 'billboard') ? ' <span class="mut">(runs forever anyway)</span>' : ''}</div>`;
-        h += UI.mode === 'camp' && UI.camp === e.u ? '<p class="mut"><b>Tap the map to place it.</b></p>' : `<button class="btn sm teal" onclick="uiMkPick(${e.u})">Place on map</button>`;
+        if (UI.mode === 'camp' && UI.camp === e.u) h += UI.pend ? `<button class="btn red wide go" onclick="uiConfirm()">Start campaign here</button><p class="mut">Or tap another highlighted square to move it.</p>` : '<p class="mut"><b>Tap a highlighted square on the map to place it.</b></p>';
+        else h += `<button class="btn teal wide" onclick="uiMkPick(${e.u})">Choose a spot on the map</button>`;
       }
       h += '</div>';
     }
@@ -1502,7 +1503,22 @@ function rulesHTML() {
   <h3>Staff</h3>${Object.keys(E).filter(t => t !== 'ceo').map(t => `<div class="msrow"><b><span class="dot" style="background:${LINES[E[t].line][1]}"></span>${E[t].n}</b><span>${abil(t)}${salaried(t) ? ' <span class="sal">$5</span>' : ' <span class="ent">entry</span>'}${E[t].uniq ? ' <span class="uni">one each</span>' : ''} · ${E[t].sup} in the game</span></div>`).join('')}
   <h3>Campaigns</h3>${Object.keys(CAMPN).map(k => `<div class="msrow"><b>${CAMPN[k]}</b><span>${CAMPD[k]}</span></div>`).join('')}`;
 }
+function msOpenCount() { return Object.keys(MS).filter(k => !G.msTaken[k] && !G.players.some(p => has(p, k))).length; }
+function msBoardHTML() {
+  const rows = Object.keys(MS).map(k => {
+    const who = G.players.filter(p => has(p, k));
+    let st, cls;
+    if (who.length && G.claimed[k]) { st = `Claimed this turn by ${who.map(p => `<b style="color:${p.color}">${esc(p.name)}</b>`).join(', ')} · others can still match it this turn`; cls = 'now'; }
+    else if (who.length) { st = `Held by ${who.map(p => `<b style="color:${p.color}">${esc(p.name)}</b>`).join(', ')}`; cls = 'held'; }
+    else if (G.msTaken[k]) { st = 'Closed'; cls = 'closed'; }
+    else { st = 'Still available'; cls = 'open'; }
+    const bar = who.length ? who.map(p => p.color).join(',') : '';
+    return `<div class="msc ${cls}" ${who.length ? `style="--mc:${who[0].color}"` : ''}><b>${MS[k].n}</b><span>${MS[k].d}</span><small>${st}</small></div>`;
+  }).join('');
+  return `<h2>Milestones</h2><p class="mut">The first player to do each thing gets a bonus for the rest of the game. Anyone who does the same thing in that same turn gets it too; after that it closes. ${msOpenCount()} still available.</p><div class="msgrid">${rows}</div>`;
+}
 function overlayHTML() {
+  if (UI.msv) return `<div class="ovl" onclick="if(event.target===this){UI.msv=0;render()}"><div class="card">${msBoardHTML()}<button class="btn wide" onclick="UI.msv=0;render()">Close</button></div></div>`;
   if (UI.rules) return `<div class="ovl" onclick="if(event.target===this){UI.rules=0;render()}"><div class="card">${rulesHTML()}<button class="btn wide" onclick="UI.rules=0;render()">Close</button></div></div>`;
   if (UI.menu) return `<div class="ovl" onclick="if(event.target===this){UI.menu=0;render()}"><div class="card"><h2>Menu</h2><p class="mut">The game saves automatically on this device.</p><button class="btn ${G.coach ? 'teal' : 'plain'} wide" onclick="G.coach=!G.coach;UI.coachHide=0;save();render()">Strategy coach: ${G.coach ? 'On' : 'Off'}</button><button class="btn wide" onclick="UI.menu=0;render()">Back to game</button><button class="btn red wide" onclick="uiQuit()">Quit to main menu</button></div></div>`;
   if (UI.view != null) {
