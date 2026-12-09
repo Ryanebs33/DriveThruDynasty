@@ -10,3 +10,5 @@ Live: https://drive-thru-dynasty.vercel.app
 - `game.js` – everything else: rules engine, AI, screens, org chart, undo-a-hire, Strategy Coach and map zoom
 
 Static site, no build step. Games save in the browser's local storage.
+
+Changes pushed to `main` deploy automatically to Vercel.
