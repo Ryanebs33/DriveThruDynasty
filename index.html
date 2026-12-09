@@ -79,14 +79,41 @@ input[type=text]{font:16px Archivo,sans-serif;padding:7px 8px;border:2px solid v
 .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--mut);margin:6px 2px}
 .legend span{display:inline-flex;align-items:center;gap:4px}
 details summary{cursor:pointer;font-weight:800}
+.org{overflow-x:auto;padding:6px 2px 4px}
+.org .otop,.org .orow{display:flex;justify-content:center;gap:10px;min-width:max-content;margin:0 auto}
+.org .orow{border-top:3px solid var(--ink);padding-top:12px;margin-top:12px;position:relative}
+.org .ocol{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative}
+.org .ocol:before{content:"";position:absolute;top:-15px;left:50%;height:12px;border-left:3px solid var(--ink)}
+.org .osub{display:flex;flex-direction:column;gap:5px;padding:2px 0 0 10px;border-left:3px solid var(--ink);margin-left:14px;align-self:flex-start}
+.org .ob{width:98px;padding:5px 6px;border:2px solid var(--ink);border-top:7px solid var(--lc,var(--ink));border-radius:6px;background:#fff;font-size:11px;font-weight:800;line-height:1.15;text-align:center}
+.org .ob i{display:block;font-style:normal;color:var(--red);font-size:10px}
+.org .ob.empty{border-style:dashed;border-top-width:2px;color:var(--mut);background:transparent;font-weight:600}
+.org .ob.ceo{width:130px;background:var(--ink);color:#fff;border-top-color:var(--red);font-size:13px;position:relative}
+.org .ob.ceo small{display:block;font-weight:600;font-size:10px;opacity:.85}
+.org .ob.mgr{background:#efe7d6}
+.org .oside{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:12px;font-size:12px;font-weight:800}
+.org .oside .ob{width:auto;opacity:.8}
+.org .ofoot{text-align:center;font-size:12px;color:var(--mut);margin-top:8px}
+.hired{display:flex;align-items:center;gap:6px;margin:4px 0}
+
+.tip{position:relative;background:#fff6d6;border:3px solid var(--ink);border-left:10px solid var(--teal);border-radius:10px;padding:8px 30px 8px 10px;margin:10px 0;font-size:13.5px;line-height:1.35;box-shadow:3px 3px 0 var(--ink)}
+.tip b.tt{display:block;font:15px/1.1 "Alfa Slab One",Georgia,serif;color:var(--teal);margin-bottom:3px}
+.tip ul{margin:4px 0 0 16px;padding:0}
+.tip li{margin:2px 0}
+.tip .tx{position:absolute;top:4px;right:6px;border:0;background:none;font:800 18px Archivo,sans-serif;color:var(--mut);cursor:pointer;padding:2px 4px}
+.tip .toff{font-size:11px;color:var(--mut);text-decoration:underline;cursor:pointer;background:none;border:0;padding:0;margin-top:4px}
+
+.zwrap{position:relative}
+.zctl{display:flex;gap:6px;justify-content:flex-end;align-items:center;margin:0 0 6px}
+.zctl span{font-size:12px;font-weight:800;color:var(--mut);margin-right:auto}
+.zctl button{width:36px;height:34px;border:2px solid var(--ink);border-radius:8px;background:var(--paper2);font:800 20px/1 Archivo,sans-serif;color:var(--ink);cursor:pointer;box-shadow:2px 2px 0 var(--ink);padding:0}
+.zctl button.fit{width:auto;padding:0 8px;font-size:12px}
+.zctl button:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--ink)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
 <script src="game.js"></script>
-<script src="game2.js"></script>
-<script src="game3.js"></script>
-<script src="game4.js"></script>
 </body>
 </html>

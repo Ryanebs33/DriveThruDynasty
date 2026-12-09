@@ -7,9 +7,6 @@ Live: https://drive-thru-dynasty.vercel.app
 
 ## Files
 - `index.html` – page and styles
-- `game.js` – rules engine, AI and main screens
-- `game2.js` – company org chart and undo-a-hire
-- `game3.js` – Strategy Coach tips
-- `game4.js` – map zoom controls
+- `game.js` – everything else: rules engine, AI, screens, org chart, undo-a-hire, Strategy Coach and map zoom
 
 Static site, no build step. Games save in the browser's local storage.

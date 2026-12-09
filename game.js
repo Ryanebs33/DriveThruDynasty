@@ -1,6 +1,7 @@
 'use strict';
 // Drive-Thru Dynasty — a digital way to learn the rules of the restaurant-chain board game.
 // Rules engine follows the published rules structure; all text, art and names here are original.
+// Includes: org chart view, undo-a-hire, Strategy Coach tips, map zoom.
 
 // ================================================================ DATA
 const SAVE_KEY = 'dtd2-save', AI_DELAY = 420;
@@ -286,6 +287,40 @@ function abil(t, p) {
   return o.join('. ');
 }
 
+// ================================================================ ORG CHART
+const ORG_SHORT = {mt:'Mgmt Trainee', jvp:'Junior VP', vp:'Vice President', svp:'Senior VP', evp:'Executive VP', recruit:'Recruiting Girl', recmgr:'Recruiting Mgr', hrdir:'HR Director', trainer:'Trainer', coach:'Coach', guru:'Guru', kt:'Kitchen Trainee', bcook:'Burger Cook', bchef:'Burger Chef', pcook:'Pizza Cook', pchef:'Pizza Chef', errand:'Errand Boy', cart:'Cart Operator', truck:'Truck Driver', zep:'Zeppelin Pilot', mkt:'Marketing Trainee', campmgr:'Campaign Mgr', brandmgr:'Brand Mgr', branddir:'Brand Director', pricing:'Pricing Mgr', discount:'Discount Mgr', luxury:'Luxuries Mgr', waitress:'Waitress', cfo:'CFO', nbd:'New Business Dev.', local:'Local Mgr', regional:'Regional Mgr'};
+const oname = t => ORG_SHORT[t] || E[t].n;
+function liveAssign(p) {
+  const a = {};
+  for (const e of p.emps) { if (e.t === 'ceo' || e.st === 'busy') continue; a[e.u] = e.st === 'work' ? e.boss : 'beach'; }
+  return a;
+}
+function orgChartHTML(p, assign) {
+  const a = assign || liveAssign(p);
+  const box = (e, cls) => `<div class="ob${cls ? ' ' + cls : ''}" style="--lc:${LINES[E[e.t].line][1]}">${oname(e.t)}${salaried(e.t) ? '<i>$5</i>' : ''}</div>`;
+  const empty = n => Array.from({length:Math.max(0, n)}, () => '<div class="ob empty">open slot</div>').join('');
+  const under = b => p.emps.filter(e => e.t !== 'ceo' && e.st !== 'busy' && String(a[e.u]) === String(b));
+  const top = under('ceo');
+  const err = structCheck(p, a);
+  let h = `<div class="org"><div class="otop"><div class="ob ceo">CEO<small>${top.length}/${G.ceoSlots} slots used</small></div></div>`;
+  h += `<div class="orow">`;
+  for (const e of top) {
+    if (isMgr(e.t)) {
+      const kids = under(e.u);
+      h += `<div class="ocol">${box(e, 'mgr')}<div class="osub">${kids.map(k => box(k)).join('')}${empty(E[e.t].slots - kids.length)}</div></div>`;
+    } else h += `<div class="ocol">${box(e)}</div>`;
+  }
+  for (let i = top.length; i < G.ceoSlots; i++) h += `<div class="ocol"><div class="ob empty">open slot</div></div>`;
+  h += `</div>`;
+  const beach = p.emps.filter(e => e.t !== 'ceo' && e.st !== 'busy' && (a[e.u] === 'beach' || a[e.u] == null));
+  const busy = p.emps.filter(e => e.st === 'busy');
+  if (beach.length) h += `<div class="oside">Beach:${beach.map(e => box(e)).join('')}</div>`;
+  if (busy.length) h += `<div class="oside">On campaigns:${busy.map(e => { const c = G.camps.find(c => c.u === e.u); return box(e).replace('</div>', `<i style="color:var(--mut)">#${c ? c.no : '?'}</i></div>`); }).join('')}</div>`;
+  h += `<div class="ofoot">${err ? `<span class="warn">${err}</span>` : `${openSlotsFor(p, a)} open slot${openSlotsFor(p, a) === 1 ? '' : 's'} for turn order`}</div></div>`;
+  return h;
+}
+
+
 // ================================================================ MILESTONES
 function achieve(p, k) {
   if (G.msTaken[k] || has(p, k)) return;
@@ -395,7 +430,7 @@ function routeOptions(p, t) {
 function newGame(cfg) {
   RUN++;
   const n = cfg.length;
-  G = {n, players:[], supply:{}, rests:[], camps:[], bank:50 * n, breaks:0, ceoSlots:3, nextCeo:null, round:0, order:[], phase:'setupPlace', seq:[], si:0, msTaken:{}, claimed:{}, log:[], uid:1, ver:0, T:null, summary:null, ending:false, over:false};
+  G = {n, players:[], supply:{}, rests:[], camps:[], bank:50 * n, breaks:0, ceoSlots:3, nextCeo:null, round:0, order:[], phase:'setupPlace', seq:[], si:0, msTaken:{}, claimed:{}, log:[], uid:1, ver:0, T:null, summary:null, ending:false, over:false, coach:!!(SETUP && SETUP.coach)};
   cfg.forEach((c, i) => G.players.push({i, name:(c.name || '').trim() || 'Player ' + (i + 1), ai:c.ai, level:c.level, color:PCOL[i], cash:0, emps:[], ms:[], inv:inv0(), reserve:null, assign:null, cfoFrom:99, freezerFrom:99, recDisc:0, focus:null, openSlots:3, pendingRest:false}));
   for (const t in E) if (t !== 'ceo') G.supply[t] = E[t].sup;
   for (const p of G.players) p.emps.push({u:G.uid++, t:'ceo', st:'work', boss:null});
@@ -475,11 +510,38 @@ const curP = () => P(G.order[G.ti]);
 function hiresLeft() { return G.T.hiresBasic + G.T.hiresMgr; }
 function hire(p, t) {
   const T = G.T; if (hiresLeft() <= 0 || !E[t].entry || !canTake(p, t)) return false;
-  if (T.hiresBasic > 0) T.hiresBasic--; else T.hiresMgr--;
-  addEmp(p, t); T.hired++; log(`${p.name} hired a ${E[t].n}`, p.i);
+  const from = T.hiresBasic > 0 ? 'basic' : 'mgr';
+  if (from === 'basic') T.hiresBasic--; else T.hiresMgr--;
+  const before = p.emps.map(x => x.u), had = has(p, 'hire3');
+  const e = addEmp(p, t); T.hired++; log(`${p.name} hired a ${E[t].n}`, p.i);
   if (T.hired >= 3) achieve(p, 'hire3');
+  const rec = {u:e.u, t, from, ms:false, bonus:[]};
+  if (!had && has(p, 'hire3')) { rec.ms = true; rec.bonus = p.emps.filter(x => !before.includes(x.u) && x.u !== e.u).map(x => x.u); }
+  (T.hiredList = T.hiredList || []).push(rec);
   return true;
 }
+function undoHire(p, u) {
+  const T = G.T; if (!T || !T.hiredList || stepName() !== 'recruit') return false;
+  const i = T.hiredList.findIndex(r => r.u === u); if (i < 0) return false;
+  const rec = T.hiredList[i], e = p.emps.find(x => x.u === u);
+  if (!e || e.st !== 'beach' || e.t !== rec.t) return false;
+  p.emps = p.emps.filter(x => x !== e); G.supply[e.t]++;
+  if (rec.from === 'basic') T.hiresBasic++; else T.hiresMgr++;
+  T.hired--; T.hiredList.splice(i, 1);
+  log(`${p.name} undid hiring a ${E[e.t].n}`, p.i);
+  if (rec.ms && T.hired >= 3 && T.hiredList.length) { const last = T.hiredList[T.hiredList.length - 1]; last.ms = true; last.bonus = rec.bonus; rec.ms = false; }
+  const msRec = rec.ms ? rec : T.hiredList.find(r => r.ms);
+  if (msRec && T.hired < 3) {
+    p.ms = p.ms.filter(k => k !== 'hire3');
+    if (!G.players.some(o => has(o, 'hire3'))) delete G.claimed.hire3;
+    for (const b of msRec.bonus) { const x = p.emps.find(y => y.u === b); if (x && x.st === 'beach' && x.t === 'mt') { p.emps = p.emps.filter(y => y !== x); G.supply.mt++; } }
+    msRec.ms = false; msRec.bonus = [];
+    log(`${p.name} no longer has 3 hires this turn, so “${MS.hire3.n}” and its 2 free trainees were handed back`, p.i);
+  }
+  bump(); return true;
+}
+function uiUndoHire(u) { undoHire(curP(), u); save(); render(); }
+
 function trainerFor(p, u) {
   const T = G.T, combo = has(p, 'salary20');
   const by = T.trainedBy[u] || [];
@@ -894,6 +956,118 @@ function aiFireBeforePay(p) {
   for (const o of bench) { if (p.cash >= salaryInfo(p).due) break; if (o.s < 6) fireEmp(p, o.e.u, 'cutting costs'); }
 }
 
+// ================================================================ STRATEGY COACH
+// ---------------- helpers for advice
+function cntType(p, ...ts) { return p.emps.filter(e => ts.includes(e.t)).length; }
+function lineCount(p, line) { return p.emps.filter(e => E[e.t].line === line).length; }
+function msOpen(k) { return !G.msTaken[k] && !G.players.some(o => has(o, k)); }
+function wonDemand(p) {
+  const out = inv0(); let houses = 0;
+  for (const h of G.houses) {
+    if (!h.d.length) continue;
+    const d = houseDist(p, h); if (d === Infinity) continue;
+    const m = price(p) + d; let b = Infinity;
+    for (const o of G.players) if (o !== p) b = Math.min(b, price(o) + houseDist(o, h));
+    if (m <= b) { houses++; for (const g of h.d) out[g]++; }
+  }
+  return {out, houses};
+}
+function capRoom(p) {
+  const staff = p.emps.filter(e => e.t !== 'ceo' && !isMgr(e.t) && e.st !== 'busy').length;
+  const cap = G.ceoSlots + p.emps.filter(e => isMgr(e.t)).reduce((s, e) => s + E[e.t].slots - 1, 0);
+  return cap - staff;
+}
+
+// ---------------- the tips (one short title + up to 3 bullets)
+function coachTip(p) {
+  const ph = G.phase, r = G.round;
+  if (ph === 'setupPlace') return ['Where to open', [
+    'Look for a spot with several houses only 0–1 tile borders away by road.',
+    'Drink sources nearby help later when you hire drink buyers.',
+    'Don\'t crowd a rival: you\'d split the same houses.']];
+  if (ph === 'setupReserve') return ['Reserve card', [
+    'This secretly votes on game length and CEO size after the bank first breaks.',
+    '$100 = shorter game, CEO drops to 2 slots. $300 = longer game, CEO grows to 4.',
+    'Not sure yet? $200 keeps things as they are.']];
+  if (ph === 'restructure') {
+    const t = [];
+    if (r === 1 || p.emps.length === 1) return ['Turn ' + r + ': just you', ['Only your CEO works now. Lock in; the CEO hires 1 person this turn.', 'Every company starts tiny. The first few turns are about building the team, not earning money.']];
+    const beachIdle = p.emps.filter(e => e.st === 'beach' && e.t !== 'ceo').length;
+    const hasMgrIdle = p.emps.some(e => isMgr(e.t) && e.st === 'beach');
+    if (hasMgrIdle) t.push('A Management Trainee under the CEO gives 2 more slots. Use one once your CEO\'s 3 slots fill.');
+    if (beachIdle) t.push('Anyone left on the beach does nothing this turn, but only beach staff can be trained.');
+    t.push('Fewer workers = more open slots = you pick turn order first. Balance it.');
+    if (cntType(p, 'recruit', 'recmgr', 'hrdir') && r <= 6) t.push('Keep recruiters working early: more hires each turn compounds fast.');
+    return ['Who works this turn?', t.slice(0, 3)];
+  }
+  if (ph === 'order') return ['Turn order', [
+    'Going first: you hire, train and grab campaign tiles before rivals, and you win price ties.',
+    'Going later lets you react, e.g. market where rivals can\'t serve.',
+    'Most players take position 1 unless they have a reason not to.']];
+  if (ph === 'work' && G.T && G.T.p === p.i) {
+    const s = stepName(), t = [];
+    if (s === 'recruit') {
+      if (r === 1) return ['First hire', ['Strong openings: a Recruiting Girl (an extra hire every turn) or a Trainer (go for “First to train”: $15 off salaries forever).', 'You can\'t sell anything yet, so build capacity first.']];
+      if (!lineCount(p, 'kitchen')) t.push('No kitchen yet. You can\'t sell food without a Kitchen Trainee.');
+      if (!lineCount(p, 'mkt')) t.push('No marketing yet. Houses only want food after a campaign. Hire a Marketing Trainee.');
+      if (!cntType(p, 'trainer', 'coach', 'guru')) t.push('A Trainer turns cheap hires into strong staff (cooks, managers, marketers).');
+      if (capRoom(p) <= 1) t.push('Your structure is nearly full. A Management Trainee becomes a manager with 2 slots.');
+      if (hiresLeft() >= 3 && msOpen('hire3')) t.push('Hiring 3 this turn earns “First to hire 3”: two free Management Trainees.');
+      if (!t.length) t.push('Hire for next turn\'s plan: waitresses add $3 each and win ties; a Pricing Manager makes you cheaper.');
+      return ['Recruit', t.slice(0, 3)];
+    }
+    if (s === 'train') {
+      if (msOpen('train')) t.push('Training anyone now earns “First to train”: $15 off salaries every payday.');
+      t.push('Trained staff cost $5 a turn, even on the beach. Only train what you\'ll put to work soon.');
+      if (cntType(p, 'kt')) t.push('Kitchen Trainee → Burger/Pizza Cook triples output. Pick one food and focus.');
+      else if (cntType(p, 'mt')) t.push('Management Trainee → Junior VP (3 slots) grows your company, or train into specialists like Local Manager later.');
+      else if (cntType(p, 'mkt')) t.push('Marketing Trainee → Campaign Manager unlocks mailboxes, which reach a whole block.');
+      return ['Train', t.slice(0, 3)];
+    }
+    if (s === 'market') {
+      const ps = prodSet(p);
+      if (msOpen('billboard')) t.push('“First billboard” is huge: your campaigns become permanent and marketeers stop costing salary.');
+      t.push('Advertise near houses that are closer to you than to rivals. A house only buys if one chain has everything it wants.');
+      if (ps.size) t.push(`Market what you can make: you can supply ${[...ps].map(g => GN[g].toLowerCase()).join(', ')}.`);
+      else t.push('You can\'t make anything yet. That\'s fine: demand builds over a few turns, so start early.');
+      return ['Marketing', t.slice(0, 3)];
+    }
+    if (s === 'food') {
+      const w = wonDemand(p), want = GOODS.filter(g => w.out[g]).map(g => `${w.out[g]} ${GN[g].toLowerCase()}`).join(', ');
+      t.push(want ? `Houses you'd win right now want: ${want}.` : 'No house you\'d win wants anything yet. Your campaigns add demand after dinner.');
+      t.push('Leftovers are thrown away at clean-up (unless you own the freezer).');
+      if (working(p).some(e => E[e.t].buy && !E[e.t].buy.any)) t.push('For buyers, pick the route whose drinks match what houses want.');
+      return ['Food & drinks', t.slice(0, 3)];
+    }
+    if (s === 'houses') return ['Houses & gardens', ['A garden doubles what that house pays and lets it hold 5 demand.', 'Add gardens to houses you already win, not ones a rival is closer to.']];
+    if (s === 'rests') return ['Restaurants', ['A new restaurant reaches new houses and makes you closer to old ones.', 'While a Local or Regional Manager works, every corner of your restaurants is an entrance (drive-in).']];
+  }
+  if (ph === 'payday') {
+    const si = salaryInfo(p);
+    return ['Payday', [
+      `You owe $${si.due}.${p.cash < si.due ? ' You can\'t cover it, so fire someone you can spare or salaried staff will walk out.' : ''}`,
+      'Fire trained staff who sat on the beach: they cost $5 a turn doing nothing.',
+      msOpen('salary20') ? 'Paying $20+ in one payday earns “First to pay $20 in salaries”: stack trainers on one person.' : 'Entry-level staff are always free; keep them.']];
+  }
+  if (ph === 'summary') {
+    const S = G.summary, mine = S.sales.filter(x => x.i === p.i).length, lost = S.sales.filter(x => !x.none && x.i !== p.i).length, none = S.sales.filter(x => x.none).length;
+    const t = [];
+    if (mine) t.push(`You served ${mine} house${mine > 1 ? 's' : ''}. Keep feeding them: marketed houses keep wanting more.`);
+    if (lost) t.push('Houses that went to rivals were cheaper for them (price + distance). Get closer or lower your price.');
+    if (none) t.push('Houses nobody could serve wanted a mix no one had. Match your production to campaigns.');
+    if (G.breaks === 1) t.push('The bank has broken once. The next break ends the game, so cash in now rather than build for later.');
+    if (!t.length) t.push('Early turns are slow for everyone. Hiring, training and first campaigns now pay off in a few turns.');
+    return ['How did that go?', t.slice(0, 3)];
+  }
+  return null;
+}
+function coachHTML(p) {
+  if (!G || !G.coach || UI.coachHide || !p) return '';
+  const tip = coachTip(p); if (!tip) return '';
+  return `<div class="tip"><button class="tx" title="Hide this tip" onclick="UI.coachHide=1;render()">×</button><b class="tt">Coach · ${tip[0]}</b><ul>${tip[1].map(x => `<li>${esc(x)}</li>`).join('')}</ul><button class="toff" onclick="G.coach=false;save();render()">Turn coach off</button></div>`;
+}
+
+
 // ================================================================ UI ACTIONS (human)
 function uiSetAssign(u, v) { UI.assign[u] = v === 'beach' || v === 'ceo' ? v : +v; for (const k in UI.assign) if (UI.assign[k] === u && v !== 'ceo') UI.assign[k] = 'beach'; render(); }
 function uiStructDone() { const p = P(G.seq[G.si]); if (structCheck(p, UI.assign)) return; applyStructure(p, UI.assign); log(`${p.name} set up their company (${p.openSlots} open slots).`, p.i); advance(); }
@@ -977,6 +1151,14 @@ function uiHandoff() { UI.handoff = false; UI.lastHuman = UI.who; render(); }
 function uiQuit() { RUN++; G = null; UI = {}; render(); }
 
 // ================================================================ RENDER
+let ZOOM = null;
+function autoSize() { return Math.max(18, Math.min(34, Math.floor((Math.min(window.innerWidth, 900) - 30) / G.W))); }
+function uiZoom(d) {
+  const cur = ZOOM || autoSize();
+  ZOOM = d === 0 ? null : Math.max(14, Math.min(52, cur + d));
+  render();
+}
+
 function activeHuman() {
   if (!G || G.over) return null;
   const ph = G.phase;
@@ -985,6 +1167,11 @@ function activeHuman() {
   return null;
 }
 function render() {
+  const bw = $('.boardwrap'), sx = bw ? bw.scrollLeft : 0, sy = bw ? bw.scrollTop : 0;
+  renderInner();
+  const nb = $('.boardwrap'); if (nb) { nb.scrollLeft = sx; nb.scrollTop = sy; }
+}
+function renderInner() {
   const app = $('#app'); if (!app) return;
   if (!G) { app.innerHTML = setupHTML(); return; }
   const hp = activeHuman();
@@ -1017,10 +1204,11 @@ function tokSVG(g, cx, cy, r) {
   return `<path d="M${cx - r * .6} ${cy - r} L${cx + r * .6} ${cy - r} L${cx + r * .45} ${cy + r} L${cx - r * .45} ${cy + r}z" fill="${col}" stroke="#2a2420" stroke-width="${r * .18}"/>${g === 'beer' ? `<rect x="${cx - r * .62}" y="${cy - r}" width="${r * 1.24}" height="${r * .45}" fill="#fff" stroke="#2a2420" stroke-width="${r * .15}"/>` : `<line x1="${cx + r * .2}" y1="${cy - r * 1.35}" x2="${cx}" y2="${cy - r * .7}" stroke="#2a2420" stroke-width="${r * .18}"/>`}`;
 }
 function boardHTML() {
-  const s = UI.zoom || Math.max(18, Math.min(34, Math.floor((Math.min(window.innerWidth, 900) - 30) / G.W)));
+  if (UI.zoom) { ZOOM = UI.zoom; UI.zoom = null; }
+  const s = ZOOM || autoSize();
   const W = G.W * s, H = G.H * s;
   const hp = activeHuman();
-  let o = `<div class="boardwrap"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" onclick="svgTap(event,${s})" font-family="Archivo,Arial,sans-serif">`;
+  let o = `<div class="zwrap"><div class="zctl"><span>Map</span><button onclick="uiZoom(-4)" aria-label="Zoom out">−</button><button class="fit" onclick="uiZoom(0)" aria-label="Fit to screen">Fit</button><button onclick="uiZoom(4)" aria-label="Zoom in">+</button></div><div class="boardwrap"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" onclick="svgTap(event,${s})" font-family="Archivo,Arial,sans-serif">`;
   o += `<rect width="${W}" height="${H}" fill="#efe4cc"/>`;
   // roads & ground
   for (let y = 0; y < G.H; y++) for (let x = 0; x < G.W; x++) {
@@ -1072,7 +1260,7 @@ function boardHTML() {
   for (let ty = 0; ty <= G.th; ty++) o += `<line x1="0" y1="${ty * 5 * s}" x2="${W}" y2="${ty * 5 * s}" stroke="#2a2420" stroke-width="2.5" opacity=".55"/>`;
   // targets & pending
   if (hp && UI.mode && !UI.handoff) o += targetsSVG(s);
-  return o + '</svg></div>';
+  return o + '</svg></div></div>';
 }
 function campGlyph(type, cx, cy, r, col) {
   if (type === 'billboard') return `<rect x="${cx - r}" y="${cy - r * .7}" width="${2 * r}" height="${r * 1.1}" fill="${col}" stroke="#2a2420" stroke-width="1"/><line x1="${cx}" y1="${cy + r * .4}" x2="${cx}" y2="${cy + r * 1.1}" stroke="#2a2420" stroke-width="1.5"/>`;
@@ -1137,6 +1325,11 @@ function empRow(p, e, right) {
   return `<div class="emp"><div class="band" style="background:${col}"></div><div class="body"><span class="nm">${d.n}</span>${tags}<small>${abil(e.t, p)}${st}</small></div>${right ? `<div class="side">${right}</div>` : ''}</div>`;
 }
 function panelHTML(hp) {
+  let cp = hp; if (!cp && G.phase === 'summary') cp = G.players.find(x => !x.ai);
+  const tip = G.coach && !UI.handoff && cp ? coachHTML(cp) : '';
+  return tip + panelInner(hp);
+}
+function panelInner(hp) {
   if (G.phase === 'over') return overHTML();
   if (G.phase === 'summary') return summaryHTML();
   if (!hp) {
@@ -1159,6 +1352,7 @@ function restructureHTML(p) {
   const mgrs = p.emps.filter(e => isMgr(e.t) && a[e.u] === 'ceo');
   let ceoN = 0; for (const u in a) if (a[u] === 'ceo') ceoN++;
   let h = `<div class="card"><h2>${esc(p.name)}: restructuring</h2><p class="mut">Choose who works this turn. The CEO has ${G.ceoSlots} slots. Managers (black band) may only report to the CEO; everyone else reports to the CEO or a working manager. Everyone else goes to the beach, where they can be trained but do nothing. Open slots decide who picks turn order first.</p>`;
+  h += `<h3>Company chart (preview)</h3>${orgChartHTML(p, a)}`;
   h += `<div class="row"><span class="chip flat">CEO ${ceoN}/${G.ceoSlots}</span>${mgrs.map(m => { let k = 0; for (const u in a) if (a[u] === m.u) k++; return `<span class="chip flat">${E[m.t].n} #${m.u} ${k}/${E[m.t].slots}</span>`; }).join('')}<span class="chip flat">Open slots ${err ? '–' : openSlotsFor(p, a)}</span></div>`;
   for (const e of p.emps) {
     if (e.t === 'ceo') { h += empRow(p, e, '<b>Top</b>'); continue; }
@@ -1181,11 +1375,15 @@ function workHTML(p) {
   if (!G.T || G.T.p !== p.i) return '<div class="card">Starting the working day…</div>';
   const T = G.T, sn = stepName();
   let h = `<div class="card"><h2>${esc(p.name)}: working 9 to 5</h2><div class="steps">${STEPS.map((s, k) => `<span class="${k === T.step ? 'on' : k < T.step ? 'done' : ''}">${STEPN[s]}</span>`).join('')}</div>`;
+  h += `<details style="margin:6px 0"><summary>Company chart</summary>${orgChartHTML(p)}</details>`;
   h += `<div class="row"><span class="chip flat">$${p.cash}</span><span class="chip flat">Price $${price(p)}</span><span class="chip flat">Stock: ${fmtGoods(p.inv) || 'none'}</span></div>`;
   if (T.firstRest && sn !== 'rests') h += `<div class="warn">You have no restaurant yet — place it in step 6.</div>`;
   if (sn === 'recruit') {
     h += `<h3>Recruit · ${hiresLeft()} hire${hiresLeft() === 1 ? '' : 's'} left</h3><p class="mut">Only entry-level people can be hired. They arrive on the beach: you can train them this turn, but they work from next turn.${T.hiresMgr ? ' Unused hires from recruiting managers / HR directors save $5 each at payday.' : ''}</p>`;
     h += ENTRY.map(t => `<button class="chip" ${canTake(p, t) && hiresLeft() > 0 ? '' : 'disabled'} onclick="uiHire('${t}')"><span class="dot" style="background:${LINES[E[t].line][1]}"></span>${E[t].n} <span class="mut">${G.supply[t]}</span></button>`).join('');
+    const list = T.hiredList || [];
+    if (list.length) h += `<h3>Hired this turn</h3>` + list.map(r => `<div class="hired"><span class="chip flat"><span class="dot" style="background:${LINES[E[r.t].line][1]}"></span>${E[r.t].n}</span><button class="btn sm plain" onclick="uiUndoHire(${r.u})">Undo</button></div>`).join('') +
+      `<p class="mut">Misclick? Undo gives the hire back so you can pick a different entry-level employee. Undo is only possible until you move on to training.</p>`;
   }
   if (sn === 'train') {
     const opts = trainOptions(p);
@@ -1306,11 +1504,11 @@ function rulesHTML() {
 }
 function overlayHTML() {
   if (UI.rules) return `<div class="ovl" onclick="if(event.target===this){UI.rules=0;render()}"><div class="card">${rulesHTML()}<button class="btn wide" onclick="UI.rules=0;render()">Close</button></div></div>`;
-  if (UI.menu) return `<div class="ovl" onclick="if(event.target===this){UI.menu=0;render()}"><div class="card"><h2>Menu</h2><p class="mut">The game saves automatically on this device.</p><div class="row"><button class="btn plain" onclick="UI.zoom=(UI.zoom||24)+4;UI.menu=0;render()">Zoom in</button><button class="btn plain" onclick="UI.zoom=Math.max(14,(UI.zoom||24)-4);UI.menu=0;render()">Zoom out</button></div><button class="btn wide" onclick="UI.menu=0;render()">Back to game</button><button class="btn red wide" onclick="uiQuit()">Quit to main menu</button></div></div>`;
+  if (UI.menu) return `<div class="ovl" onclick="if(event.target===this){UI.menu=0;render()}"><div class="card"><h2>Menu</h2><p class="mut">The game saves automatically on this device.</p><button class="btn ${G.coach ? 'teal' : 'plain'} wide" onclick="G.coach=!G.coach;UI.coachHide=0;save();render()">Strategy coach: ${G.coach ? 'On' : 'Off'}</button><button class="btn wide" onclick="UI.menu=0;render()">Back to game</button><button class="btn red wide" onclick="uiQuit()">Quit to main menu</button></div></div>`;
   if (UI.view != null) {
     const p = P(UI.view), hp = activeHuman();
     const seeRes = G.reserveShown || (hp === p) || (hp && has(hp, 'cash20'));
-    return `<div class="ovl" onclick="if(event.target===this){UI.view=null;render()}"><div class="card"><h2 style="color:${p.color}">${esc(p.name)}</h2><p class="mut">${p.ai ? 'AI ' + p.level : 'Human'} · $${p.cash} · price $${price(p)} · ${G.rests.filter(r => r.o === p.i).length} restaurants · payday $${salaryInfo(p).due}</p><p class="mut">Stock: ${fmtGoods(p.inv) || 'none'} · Reserve card: ${seeRes && p.reserve ? '$' + p.reserve : 'hidden'}</p><h3>Staff</h3>${p.emps.map(e => empRow(p, e, `<span class="mut">${e.st === 'work' ? 'working' : e.st === 'busy' ? 'busy' : 'beach'}</span>`)).join('')}<h3>Milestones</h3>${p.ms.length ? p.ms.map(k => `<div class="sale"><b>${MS[k].n}</b> — ${MS[k].d}</div>`).join('') : '<p class="mut">None yet.</p>'}<button class="btn wide" onclick="UI.view=null;render()">Close</button></div></div>`;
+    return `<div class="ovl" onclick="if(event.target===this){UI.view=null;render()}"><div class="card"><h2 style="color:${p.color}">${esc(p.name)}</h2><p class="mut">${p.ai ? 'AI ' + p.level : 'Human'} · $${p.cash} · price $${price(p)} · ${G.rests.filter(r => r.o === p.i).length} restaurants · payday $${salaryInfo(p).due}</p><p class="mut">Stock: ${fmtGoods(p.inv) || 'none'} · Reserve card: ${seeRes && p.reserve ? '$' + p.reserve : 'hidden'}</p><h3>Company chart</h3>${orgChartHTML(p)}<h3>Staff</h3>${p.emps.map(e => empRow(p, e, `<span class="mut">${e.st === 'work' ? 'working' : e.st === 'busy' ? 'busy' : 'beach'}</span>`)).join('')}<h3>Milestones</h3>${p.ms.length ? p.ms.map(k => `<div class="sale"><b>${MS[k].n}</b> — ${MS[k].d}</div>`).join('') : '<p class="mut">None yet.</p>'}<button class="btn wide" onclick="UI.view=null;render()">Close</button></div></div>`;
   }
   return '';
 }
@@ -1323,6 +1521,7 @@ function setupHTML() {
     const p = S.p[i];
     h += `<div class="row" style="padding:8px 0;border-bottom:1px dashed var(--line)"><span class="dot" style="background:${PCOL[i]}"></span><input type="text" maxlength="14" value="${esc(p.name)}" oninput="SETUP.p[${i}].name=this.value"><button class="chip ${!p.ai ? 'on' : ''}" onclick="SETUP.p[${i}].ai=false;render()">Human</button><button class="chip ${p.ai ? 'on' : ''}" onclick="SETUP.p[${i}].ai=true;render()">AI</button>${p.ai ? ['easy', 'medium', 'hard'].map(l => `<button class="chip ${p.level === l ? 'on' : ''}" onclick="SETUP.p[${i}].level='${l}';render()">${l[0].toUpperCase() + l.slice(1)}</button>`).join('') : ''}</div>`;
   }
+  h += `<div class="row" style="padding:10px 0"><b>Strategy coach</b><button class="chip ${SETUP.coach ? 'on' : ''}" onclick="SETUP.coach=true;render()">On</button><button class="chip ${!SETUP.coach ? 'on' : ''}" onclick="SETUP.coach=false;render()">Off</button><span class="mut">Short tips each step to learn the game and its strategy.</span></div>`;
   h += `<button class="btn red wide" onclick="newGame(SETUP.p.slice(0,SETUP.n).map(p=>({...p})))">Open for business</button></div>`;
   h += `<details class="card"><summary>Rules</summary>${rulesHTML()}</details>`;
   return h;
@@ -1334,6 +1533,6 @@ function resume() {
 }
 
 // ================================================================ INIT
-SETUP = {n:4, p:[{name:'You', ai:false, level:'medium'}, {name:'Betty', ai:true, level:'easy'}, {name:'Bruno', ai:true, level:'medium'}, {name:'Bea', ai:true, level:'hard'}]};
+SETUP = {n:4, coach:true, p:[{name:'You', ai:false, level:'medium'}, {name:'Betty', ai:true, level:'easy'}, {name:'Bruno', ai:true, level:'medium'}, {name:'Bea', ai:true, level:'hard'}]};
 let rT; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (G) render(); }, 150); });
 render();
