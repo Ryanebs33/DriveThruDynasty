@@ -299,7 +299,7 @@ function orgChartHTML(p, assign) {
   const a = assign || liveAssign(p);
   const box = (e, cls) => `<div class="ob${cls ? ' ' + cls : ''}" style="--lc:${LINES[E[e.t].line][1]}">${oname(e.t)}${salaried(e.t) ? '<i>$5</i>' : ''}</div>`;
   const empty = n => Array.from({length:Math.max(0, n)}, () => '<div class="ob empty">open slot</div>').join('');
-  const under = b => p.emps.filter(e => e.t !== 'ceo' && e.st !== 'busy' && String(a[e.u]) === String(b));
+  const under = b => sortEmps(p).filter(e => e.t !== 'ceo' && e.st !== 'busy' && String(a[e.u]) === String(b));
   const top = under('ceo');
   const err = structCheck(p, a);
   let h = `<div class="org"><div class="otop"><div class="ob ceo">CEO<small>${top.length}/${G.ceoSlots} slots used</small></div></div>`;
@@ -312,7 +312,7 @@ function orgChartHTML(p, assign) {
   }
   for (let i = top.length; i < G.ceoSlots; i++) h += `<div class="ocol"><div class="ob empty">open slot</div></div>`;
   h += `</div>`;
-  const beach = p.emps.filter(e => e.t !== 'ceo' && e.st !== 'busy' && (a[e.u] === 'beach' || a[e.u] == null));
+  const beach = sortEmps(p).filter(e => e.t !== 'ceo' && e.st !== 'busy' && (a[e.u] === 'beach' || a[e.u] == null));
   const busy = p.emps.filter(e => e.st === 'busy');
   if (beach.length) h += `<div class="oside">Beach:${beach.map(e => box(e)).join('')}</div>`;
   if (busy.length) h += `<div class="oside">On campaigns:${busy.map(e => { const c = G.camps.find(c => c.u === e.u); return box(e).replace('</div>', `<i style="color:var(--mut)">#${c ? c.no : '?'}</i></div>`); }).join('')}</div>`;
@@ -1346,6 +1346,13 @@ function panelInner(hp) {
   if (ph === 'payday') return paydayHTML(hp);
   return '';
 }
+const LINE_ORDER = ['mgmt', 'hr', 'kitchen', 'buyer', 'mkt', 'price', 'income', 'rest'];
+const TYPE_ORDER = Object.keys(E);
+function empGroup(e) { return e.t === 'ceo' || isMgr(e.t) ? 'CEO & managers' : e.st === 'busy' ? 'Busy on campaigns' : LINES[E[e.t].line][0]; }
+function sortEmps(p) {
+  const key = e => [e.t === 'ceo' ? 0 : isMgr(e.t) ? 1 : e.st === 'busy' ? 3 : 2, isMgr(e.t) ? -E[e.t].slots : 0, LINE_ORDER.indexOf(E[e.t].line), TYPE_ORDER.indexOf(e.t), e.u];
+  return [...p.emps].sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; });
+}
 function restructureHTML(p) {
   if (!UI.assign || UI.assignFor !== p.i) { UI.assign = defaultAssign(p); UI.assignFor = p.i; }
   const a = UI.assign, err = structCheck(p, a);
@@ -1354,7 +1361,10 @@ function restructureHTML(p) {
   let h = `<div class="card"><h2>${esc(p.name)}: restructuring</h2><p class="mut">Choose who works this turn. The CEO has ${G.ceoSlots} slots. Managers (black band) may only report to the CEO; everyone else reports to the CEO or a working manager. Everyone else goes to the beach, where they can be trained but do nothing. Open slots decide who picks turn order first.</p>`;
   h += `<h3>Company chart (preview)</h3>${orgChartHTML(p, a)}`;
   h += `<div class="row"><span class="chip flat">CEO ${ceoN}/${G.ceoSlots}</span>${mgrs.map(m => { let k = 0; for (const u in a) if (a[u] === m.u) k++; return `<span class="chip flat">${E[m.t].n} #${m.u} ${k}/${E[m.t].slots}</span>`; }).join('')}<span class="chip flat">Open slots ${err ? '–' : openSlotsFor(p, a)}</span></div>`;
-  for (const e of p.emps) {
+  let lastGrp = null;
+  for (const e of sortEmps(p)) {
+    const grp = empGroup(e);
+    if (grp !== lastGrp) { h += `<div class="egrp">${grp}</div>`; lastGrp = grp; }
     if (e.t === 'ceo') { h += empRow(p, e, '<b>Top</b>'); continue; }
     if (e.st === 'busy') { h += empRow(p, e, '<span class="mut">on campaign</span>'); continue; }
     const opts = [['beach', 'Beach'], ['ceo', 'CEO']].concat(isMgr(e.t) ? [] : mgrs.map(m => [m.u, `${E[m.t].n} #${m.u}`]));
@@ -1457,7 +1467,7 @@ function paydayHTML(p) {
   let h = dinnerHTML() + `<div class="card"><h2>${esc(p.name)}: payday</h2><p class="mut">Every employee with a $5 tag costs $5, even on the beach or busy on a campaign. You may fire anyone first (they go back to the job market). If you can't pay, people walk out.</p>`;
   h += `<div class="row"><span class="chip flat">Cash $${p.cash}</span><span class="chip flat">Salaries $${si.gross}</span><span class="chip flat">Discounts −$${si.disc}</span><span class="chip flat">Due $${si.due}</span></div>`;
   if (has(p, 'cash100') && owns(p, 'cfo')) h += `<div class="warn">Your CEO now acts as CFO, so your CFO must be let go.</div>`;
-  for (const e of p.emps) { if (e.t === 'ceo') continue; h += empRow(p, e, e.st === 'busy' ? '' : `<button class="btn sm ${UI.fire[e.u] ? 'red' : 'plain'}" onclick="uiFire(${e.u})">${UI.fire[e.u] ? 'Firing' : 'Fire'}</button>`); }
+  for (const e of sortEmps(p)) { if (e.t === 'ceo') continue; h += empRow(p, e, e.st === 'busy' ? '' : `<button class="btn sm ${UI.fire[e.u] ? 'red' : 'plain'}" onclick="uiFire(${e.u})">${UI.fire[e.u] ? 'Firing' : 'Fire'}</button>`); }
   if (p.cash < si.due) h += `<div class="warn">You can't cover $${si.due}. Fire people or the game will let go of salaried staff for you (beach first, campaigns last).</div>`;
   h += `<button class="btn red wide" onclick="uiPayDone()">Pay salaries</button></div>`;
   return h;
@@ -1524,7 +1534,7 @@ function overlayHTML() {
   if (UI.view != null) {
     const p = P(UI.view), hp = activeHuman();
     const seeRes = G.reserveShown || (hp === p) || (hp && has(hp, 'cash20'));
-    return `<div class="ovl" onclick="if(event.target===this){UI.view=null;render()}"><div class="card"><h2 style="color:${p.color}">${esc(p.name)}</h2><p class="mut">${p.ai ? 'AI ' + p.level : 'Human'} · $${p.cash} · price $${price(p)} · ${G.rests.filter(r => r.o === p.i).length} restaurants · payday $${salaryInfo(p).due}</p><p class="mut">Stock: ${fmtGoods(p.inv) || 'none'} · Reserve card: ${seeRes && p.reserve ? '$' + p.reserve : 'hidden'}</p><h3>Company chart</h3>${orgChartHTML(p)}<h3>Staff</h3>${p.emps.map(e => empRow(p, e, `<span class="mut">${e.st === 'work' ? 'working' : e.st === 'busy' ? 'busy' : 'beach'}</span>`)).join('')}<h3>Milestones</h3>${p.ms.length ? p.ms.map(k => `<div class="sale"><b>${MS[k].n}</b> — ${MS[k].d}</div>`).join('') : '<p class="mut">None yet.</p>'}<button class="btn wide" onclick="UI.view=null;render()">Close</button></div></div>`;
+    return `<div class="ovl" onclick="if(event.target===this){UI.view=null;render()}"><div class="card"><h2 style="color:${p.color}">${esc(p.name)}</h2><p class="mut">${p.ai ? 'AI ' + p.level : 'Human'} · $${p.cash} · price $${price(p)} · ${G.rests.filter(r => r.o === p.i).length} restaurants · payday $${salaryInfo(p).due}</p><p class="mut">Stock: ${fmtGoods(p.inv) || 'none'} · Reserve card: ${seeRes && p.reserve ? '$' + p.reserve : 'hidden'}</p><h3>Company chart</h3>${orgChartHTML(p)}<h3>Staff</h3>${sortEmps(p).map(e => empRow(p, e, `<span class="mut">${e.st === 'work' ? 'working' : e.st === 'busy' ? 'busy' : 'beach'}</span>`)).join('')}<h3>Milestones</h3>${p.ms.length ? p.ms.map(k => `<div class="sale"><b>${MS[k].n}</b> — ${MS[k].d}</div>`).join('') : '<p class="mut">None yet.</p>'}<button class="btn wide" onclick="UI.view=null;render()">Close</button></div></div>`;
   }
   return '';
 }
