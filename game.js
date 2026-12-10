@@ -1395,6 +1395,28 @@ function orderHTML(p) {
   h += `<div class="row" style="margin-top:8px">${[...Array(G.n).keys()].map(k => `<button class="btn ${k in G.picks ? 'plain' : ''}" ${k in G.picks ? 'disabled' : ''} onclick="uiPickOrder(${k})">Position ${k + 1}</button>`).join('')}</div></div>`;
   return h;
 }
+const ROLE_WHY = {
+  mt:'Your route to a bigger company. Works as a manager with 2 slots of their own, and trains into most specialist jobs (vice presidents, Local Manager, CFO and more).',
+  recruit:'Hires one extra entry-level person every turn. Strongest early in the game, when growing the team matters most.',
+  trainer:'Trains one beach employee one step each turn. Without trainers your staff stay entry-level forever.',
+  kt:'Makes 1 burger or 1 pizza each turn. Train into a Burger Cook or Pizza Cook to make 3, then a Chef for 8.',
+  errand:'Fetches 1 drink of your choice each turn. Train into a Cart Operator to collect drinks from sources along the roads.',
+  mkt:'Starts billboard campaigns near your restaurant, which make houses want food or drinks. No campaigns, no customers.',
+  pricing:'Lowers your unit price by $1 while working, so houses pick you over a rival at the same distance.',
+  waitress:'Earns $3 every dinner while working, and the chain with more waitresses wins ties on price plus distance.'
+};
+function hirePickerHTML(p) {
+  const avail = ENTRY.filter(t => canTake(p, t));
+  if (!UI.hireSel || !ENTRY.includes(UI.hireSel)) UI.hireSel = avail[0] || ENTRY[0];
+  const t = UI.hireSel, d = E[t], ok = canTake(p, t) && hiresLeft() > 0;
+  let h = `<select class="hiresel" onchange="UI.hireSel=this.value;render()">${ENTRY.map(x => `<option value="${x}" ${x === t ? 'selected' : ''} ${canTake(p, x) ? '' : 'disabled'}>${E[x].n} (${G.supply[x]} left) · ${LINES[E[x].line][0]}</option>`).join('')}</select>`;
+  h += `<div class="rolecard" style="--lc:${LINES[d.line][1]}"><div><b>${d.n}</b> <span class="ent">entry · free</span></div><div>${ROLE_WHY[t] || ''}</div><div class="mut"><b>On the job:</b> ${abil(t)}.</div>`;
+  if (d.up) h += `<div class="mut"><b>Can be trained into:</b> ${d.up.map(u => `${E[u].n} ($5/turn): ${abil(u)}`).join('; ')}.</div>`;
+  else h += `<div class="mut"><b>Career:</b> stays in this job (cannot be trained further).</div>`;
+  h += `<div class="mut">${G.supply[t]} left in the job market.</div></div>`;
+  h += `<button class="btn red wide" ${ok ? '' : 'disabled'} onclick="uiHire('${t}')">Hire ${d.n}</button>`;
+  return h;
+}
 function workHTML(p) {
   if (!G.T || G.T.p !== p.i) return '<div class="card">Starting the working day…</div>';
   const T = G.T, sn = stepName();
@@ -1404,7 +1426,7 @@ function workHTML(p) {
   if (T.firstRest && sn !== 'rests') h += `<div class="warn">You have no restaurant yet — place it in step 6.</div>`;
   if (sn === 'recruit') {
     h += `<h3>Recruit · ${hiresLeft()} hire${hiresLeft() === 1 ? '' : 's'} left</h3><p class="mut">Only entry-level people can be hired. They arrive on the beach: you can train them this turn, but they work from next turn.${T.hiresMgr ? ' Unused hires from recruiting managers / HR directors save $5 each at payday.' : ''}</p>`;
-    h += ENTRY.map(t => `<button class="chip" ${canTake(p, t) && hiresLeft() > 0 ? '' : 'disabled'} onclick="uiHire('${t}')"><span class="dot" style="background:${LINES[E[t].line][1]}"></span>${E[t].n} <span class="mut">${G.supply[t]}</span></button>`).join('');
+    h += hirePickerHTML(p);
     const list = T.hiredList || [];
     if (list.length) h += `<h3>Hired this turn</h3>` + list.map(r => `<div class="hired"><span class="chip flat"><span class="dot" style="background:${LINES[E[r.t].line][1]}"></span>${E[r.t].n}</span><button class="btn sm plain" onclick="uiUndoHire(${r.u})">Undo</button></div>`).join('') +
       `<p class="mut">Misclick? Undo gives the hire back so you can pick a different entry-level employee. Undo is only possible until you move on to training.</p>`;
