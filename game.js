@@ -1655,7 +1655,60 @@ function resume() {
 // ================================================================ END-OF-GAME REPORT
 const HIST_KEY = 'dtd-history';
 function loadHistory() { try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch (e) { return []; } }
-function saveHistory(R) { try { const h = loadHistory().filter(x => x.id !== R.id); h.unshift(R); localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 30))); } catch (e) {} }
+function saveHistory(R) { try { const h = loadHistory().filter(x => x.id !== R.id); h.unshift(R); localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 300))); } catch (e) {} cloudPush([R]); }
+// ---- online saving: reports are kept on the server under a results code
+const CODE_KEY = 'dtd-code', CODE_ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', CODE_RE = /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/;
+const CLOUD = {status:'idle', msg:''};
+function myCode() {
+  let c = null; try { c = localStorage.getItem(CODE_KEY); } catch (e) {}
+  if (!c || !CODE_RE.test(c)) {
+    const a = new Uint8Array(8); (window.crypto || crypto).getRandomValues(a);
+    c = [...a].map(x => CODE_ALPH[x % 32]).join(''); c = c.slice(0, 4) + '-' + c.slice(4);
+    try { localStorage.setItem(CODE_KEY, c); } catch (e) {}
+  }
+  return c;
+}
+const cloudOK = () => typeof fetch === 'function' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol || '');
+async function cloudApi(method, body, code) {
+  const r = await fetch('/api/results' + (method === 'GET' ? '?code=' + encodeURIComponent(code) : ''), {method, headers:body ? {'Content-Type':'application/json'} : undefined, body:body ? JSON.stringify(body) : undefined});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+function setLocalHistory(arr) { try { localStorage.setItem(HIST_KEY, JSON.stringify(arr.slice(0, 300))); } catch (e) {} }
+function refreshHist() {
+  const el = typeof document !== 'undefined' && document.getElementById && document.getElementById('histbox');
+  if (el) el.outerHTML = historyHTML();
+}
+async function cloudSync() {
+  if (!cloudOK()) return;
+  const code = myCode(); CLOUD.status = 'sync'; refreshHist();
+  try {
+    let d = await cloudApi('GET', null, code);
+    const gone = new Set(d.deleted || []), have = new Set(d.results.map(r => r.id));
+    const missing = loadHistory().filter(r => !gone.has(r.id) && !have.has(r.id));
+    if (missing.length) d = await cloudApi('POST', {code, reports:missing});
+    setLocalHistory(d.results); CLOUD.status = 'ok';
+  } catch (e) { CLOUD.status = 'off'; }
+  refreshHist();
+}
+async function cloudPush(reports) {
+  if (!cloudOK()) return;
+  try { await cloudApi('POST', {code:myCode(), reports}); CLOUD.status = 'ok'; } catch (e) { CLOUD.status = 'off'; }
+  refreshHist();
+}
+async function useCode() {
+  const inp = document.getElementById('codein'); if (!inp) return;
+  let c = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (c.length === 8) c = c.slice(0, 4) + '-' + c.slice(4);
+  if (!CODE_RE.test(c)) { CLOUD.msg = 'That code doesn\'t look right. It is 8 characters, like ABCD-2345.'; refreshHist(); return; }
+  try { localStorage.setItem(CODE_KEY, c); } catch (e) {}
+  CLOUD.msg = `Now using code ${c}. Results from this device were added to it.`; UI.codeEdit = 0; UI.histOpen = 1;
+  await cloudSync();
+}
+function copyCode() {
+  const c = myCode();
+  try { navigator.clipboard.writeText(c).then(() => { CLOUD.msg = 'Code copied.'; refreshHist(); }, () => {}); } catch (e) {}
+}
 function buildReport() {
   const order = [...G.players].sort((a, b) => (b.cash - a.cash) || (G.order.indexOf(a.i) - G.order.indexOf(b.i)));
   const R = {v:1, id:Date.now().toString(36) + rnd(1e6).toString(36), date:new Date().toISOString().slice(0, 10), rounds:G.round, breaks:G.breakRounds || [], n:G.n,
@@ -1796,13 +1849,27 @@ async function copySummary() {
   const R = UI.curReport, out = document.getElementById('shareout'); if (!R) return;
   try { await navigator.clipboard.writeText(summaryText(R)); if (out) out.textContent = 'Summary copied.'; } catch (e) { if (out) out.innerHTML = `<textarea style="width:100%;height:90px">${esc(summaryText(R))}</textarea>`; }
 }
+function cloudHTML() {
+  if (!cloudOK()) return '';
+  const st = {sync:'Syncing…', ok:'Saved online', off:'Offline right now. Results are kept on this device and will upload next time.', idle:'Saved online'}[CLOUD.status];
+  return `<div class="cloud"><div class="cloudtop"><div><div class="slabel" style="margin:0">Your results code</div><div class="code">${myCode()}</div></div><button class="btn sm plain" onclick="copyCode()">Copy</button></div>
+    <div class="cstat ${CLOUD.status}">${st}</div>
+    <p class="mut">Write this code down. On another device, or if your browser is ever cleared, enter it below to bring all your results back.</p>
+    ${UI.codeEdit ? `<div class="row"><input id="codein" type="text" maxlength="9" placeholder="ABCD-2345" autocapitalize="characters" autocomplete="off" style="width:130px;text-transform:uppercase"><button class="btn sm teal" onclick="useCode()">Use code</button><button class="btn sm plain" onclick="UI.codeEdit=0;CLOUD.msg='';refreshHist()">Cancel</button></div>` : `<button class="btn sm plain" onclick="UI.codeEdit=1;CLOUD.msg='';refreshHist()">Use a code from another device</button>`}
+    ${CLOUD.msg ? `<p class="ok">${esc(CLOUD.msg)}</p>` : ''}</div>`;
+}
 function historyHTML() {
   const H = loadHistory();
-  if (!H.length) return `<div class="card"><h2>Past results &amp; stats</h2><p class="mut">Finish a game and its full report (stats, cash chart, rundown and share link) is saved here. During a game, tap <b>Stats</b> at the top for live numbers.</p></div>`;
-  return `<details class="card" ${UI.histOpen ? 'open' : ''} ontoggle="UI.histOpen=this.open"><summary>Past results &amp; stats (${H.length})</summary>${H.map((R, k) => `<div class="hrow"><button class="btn sm plain" onclick="openHistory(${k})">View</button><span><b>${R.date}</b> · ${esc(R.players[0].name)} won with $${R.players[0].cash} · ${R.players.map(p => esc(p.name)).join(', ')}</span><button class="btn sm plain" title="Delete" onclick="deleteHistory(${k})">✕</button></div>`).join('')}</details>`;
+  if (!H.length) return `<div class="card" id="histbox"><h2>Past results &amp; stats</h2><p class="mut">Finish a game and its full report (stats, cash chart, rundown and share link) is saved here. During a game, tap <b>Stats</b> at the top for live numbers.</p>${cloudHTML()}</div>`;
+  return `<details class="card" id="histbox" ${UI.histOpen ? 'open' : ''} ontoggle="UI.histOpen=this.open"><summary>Past results &amp; stats (${H.length})</summary>${cloudHTML()}${H.map((R, k) => `<div class="hrow"><button class="btn sm plain" onclick="openHistory(${k})">View</button><span><b>${R.date}</b> · ${esc(R.players[0].name)} won with $${R.players[0].cash} · ${R.players.map(p => esc(p.name)).join(', ')}</span><button class="btn sm plain" title="Delete" onclick="deleteHistory(${k})">✕</button></div>`).join('')}</details>`;
 }
 function openHistory(k) { const R = loadHistory()[k]; if (R) { UI.viewReport = R; render(); window.scrollTo && window.scrollTo(0, 0); } }
-function deleteHistory(k) { const H = loadHistory(); H.splice(k, 1); try { localStorage.setItem(HIST_KEY, JSON.stringify(H)); } catch (e) {} render(); }
+function deleteHistory(k) {
+  const H = loadHistory(), R = H[k]; if (!R) return;
+  if (typeof confirm === 'function' && cloudOK() && !confirm(`Delete the ${R.date} game? It will be removed from every device using your code.`)) return;
+  H.splice(k, 1); setLocalHistory(H); render();
+  if (cloudOK()) cloudApi('DELETE', {code:myCode(), id:R.id}).then(() => { CLOUD.status = 'ok'; }, () => { CLOUD.status = 'off'; });
+}
 async function openSharedFromHash() {
   const m = (location.hash || '').match(/^#r=(.+)$/); if (!m) return;
   try { UI.viewReport = await decodeReport(m[1]); render(); }
@@ -1814,4 +1881,5 @@ SETUP = {n:4, coach:true, p:[{name:'You', ai:false, level:'medium'}, {name:'Bett
 let rT; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (G || UI.viewReport) render(); }, 150); });
 render();
 openSharedFromHash();
+cloudSync();
 window.addEventListener('hashchange', openSharedFromHash);

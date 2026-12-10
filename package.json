@@ -1,0 +1,7 @@
+{
+  "name": "drive-thru-dynasty",
+  "private": true,
+  "dependencies": {
+    "@vercel/blob": "^1.1.1"
+  }
+}
