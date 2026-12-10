@@ -1515,7 +1515,13 @@ function rulesHTML() {
 }
 function msOpenCount() { return Object.keys(MS).filter(k => !G.msTaken[k] && !G.players.some(p => has(p, k))).length; }
 function msBoardHTML() {
-  const rows = Object.keys(MS).map(k => {
+  const me = activeHuman() || G.players.find(x => !x.ai);
+  const rank = k => me && has(me, k) ? 0 : (!G.msTaken[k] && !G.players.some(p => has(p, k))) ? 1 : G.claimed[k] ? 2 : G.players.some(p => has(p, k)) ? 3 : 4;
+  const keys = Object.keys(MS).map((k, i) => [k, i]).sort((a, b) => (rank(a[0]) - rank(b[0])) || (a[1] - b[1])).map(x => x[0]);
+  let lastR = -1;
+  const heads = {0:`Yours${me ? ' (' + esc(me.name) + ')' : ''}`, 1:'Still available', 2:'Claimed this turn', 3:'Held by others', 4:'Closed'};
+  const rows = keys.map(k => {
+    const r = rank(k), head = r !== lastR ? `<div class="mshead">${heads[r]}</div>` : ''; lastR = r;
     const who = G.players.filter(p => has(p, k));
     let st, cls;
     if (who.length && G.claimed[k]) { st = `Claimed this turn by ${who.map(p => `<b style="color:${p.color}">${esc(p.name)}</b>`).join(', ')} · others can still match it this turn`; cls = 'now'; }
@@ -1523,7 +1529,8 @@ function msBoardHTML() {
     else if (G.msTaken[k]) { st = 'Closed'; cls = 'closed'; }
     else { st = 'Still available'; cls = 'open'; }
     const bar = who.length ? who.map(p => p.color).join(',') : '';
-    return `<div class="msc ${cls}" ${who.length ? `style="--mc:${who[0].color}"` : ''}><b>${MS[k].n}</b><span>${MS[k].d}</span><small>${st}</small></div>`;
+    if (me && has(me, k)) cls += ' mine';
+    return head + `<div class="msc ${cls}" ${who.length ? `style="--mc:${(me && has(me, k) ? me : who[0]).color}"` : ''}><b>${MS[k].n}</b><span>${MS[k].d}</span><small>${st}</small></div>`;
   }).join('');
   return `<h2>Milestones</h2><p class="mut">The first player to do each thing gets a bonus for the rest of the game. Anyone who does the same thing in that same turn gets it too; after that it closes. ${msOpenCount()} still available.</p><div class="msgrid">${rows}</div>`;
 }
