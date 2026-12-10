@@ -218,7 +218,7 @@ function addEmp(p, t, st) { G.supply[t]--; const e = {u:G.uid++, t, st:st || 'be
 function fireEmp(p, u, why) {
   const e = p.emps.find(e => e.u === u); if (!e || e.t === 'ceo') return false;
   if (e.st === 'busy') { const c = G.camps.find(c => c.u === u); if (c) removeCamp(c); }
-  p.emps = p.emps.filter(x => x !== e); G.supply[e.t]++;
+  p.emps = p.emps.filter(x => x !== e); G.supply[e.t]++; st(p).fired++;
   log(`${p.name} let go of a ${E[e.t].n}${why ? ' (' + why + ')' : ''}`, p.i); return true;
 }
 function price(p) { let v = 10; for (const e of working(p)) v += E[e.t].price || 0; if (has(p, 'price')) v -= 1; return Math.max(0, v); }
@@ -321,10 +321,16 @@ function orgChartHTML(p, assign) {
 }
 
 
+// ================================================================ STATS
+function st(p) {
+  if (!p.st) p.st = {sales:0, wt:0, cfo:0, paid:0, served:0, items:inv0(), hires:0, trains:0, camps:{}, fired:0, waste:0, firstSale:null, cash:[], bestDinner:0, msR:{}};
+  return p.st;
+}
+
 // ================================================================ MILESTONES
 function achieve(p, k) {
   if (G.msTaken[k] || has(p, k)) return;
-  p.ms.push(k); G.claimed[k] = 1; log(`${p.name} reached the milestone “${MS[k].n}”`, p.i);
+  p.ms.push(k); G.claimed[k] = 1; st(p).msR[k] = G.round; log(`${p.name} reached the milestone “${MS[k].n}”`, p.i);
   if (k === 'hire3') { for (let i = 0; i < 2; i++) if (canTake(p, 'mt')) addEmp(p, 'mt'); }
   if (k === 'pburger' && canTake(p, 'bcook')) addEmp(p, 'bcook');
   if (k === 'ppizza' && canTake(p, 'pcook')) addEmp(p, 'pcook');
@@ -379,7 +385,7 @@ function placeCamp(p, u, no, g, dur, pos) {
     if (!campSquares(p, E[e.t].range).some(([x, y]) => x === pos.x && y === pos.y)) return false;
     c.x = pos.x; c.y = pos.y; G.sq[pos.y][pos.x] = {k:'camp', no};
   }
-  G.camps.push(c); e.st = 'busy'; e.boss = null; G.T.mktDone.push(u);
+  G.camps.push(c); e.st = 'busy'; e.boss = null; G.T.mktDone.push(u); st(p).camps[c.type] = (st(p).camps[c.type] || 0) + 1;
   log(`${p.name} started ${CAMPN[c.type].toLowerCase()} #${no} for ${GN[g].toLowerCase()} (${dur} turns)`, p.i);
   if (c.type === 'billboard') achieve(p, 'billboard');
   if (c.type === 'airplane') achieve(p, 'airplane');
@@ -513,7 +519,7 @@ function hire(p, t) {
   const from = T.hiresBasic > 0 ? 'basic' : 'mgr';
   if (from === 'basic') T.hiresBasic--; else T.hiresMgr--;
   const before = p.emps.map(x => x.u), had = has(p, 'hire3');
-  const e = addEmp(p, t); T.hired++; log(`${p.name} hired a ${E[t].n}`, p.i);
+  const e = addEmp(p, t); T.hired++; st(p).hires++; log(`${p.name} hired a ${E[t].n}`, p.i);
   if (T.hired >= 3) achieve(p, 'hire3');
   const rec = {u:e.u, t, from, ms:false, bonus:[]};
   if (!had && has(p, 'hire3')) { rec.ms = true; rec.bonus = p.emps.filter(x => !before.includes(x.u) && x.u !== e.u).map(x => x.u); }
@@ -525,7 +531,7 @@ function undoHire(p, u) {
   const i = T.hiredList.findIndex(r => r.u === u); if (i < 0) return false;
   const rec = T.hiredList[i], e = p.emps.find(x => x.u === u);
   if (!e || e.st !== 'beach' || e.t !== rec.t) return false;
-  p.emps = p.emps.filter(x => x !== e); G.supply[e.t]++;
+  p.emps = p.emps.filter(x => x !== e); G.supply[e.t]++; st(p).hires--;
   if (rec.from === 'basic') T.hiresBasic++; else T.hiresMgr++;
   T.hired--; T.hiredList.splice(i, 1);
   log(`${p.name} undid hiring a ${E[e.t].n}`, p.i);
@@ -554,7 +560,7 @@ function train(p, u, to) {
   const e = p.emps.find(e => e.u === u); if (!e || e.st !== 'beach' || !(E[e.t].up || []).includes(to) || !canTake(p, to)) return false;
   const tr = trainerFor(p, u); if (!tr) return false;
   tr.used++; tr.tg[u] = (tr.tg[u] || 0) + 1; G.T.trainedBy[u] = [...new Set([...(G.T.trainedBy[u] || []), tr.u])];
-  G.supply[e.t]++; G.supply[to]--; log(`${p.name} trained a ${E[e.t].n} into a ${E[to].n}`, p.i); e.t = to;
+  G.supply[e.t]++; G.supply[to]--; st(p).trains++; log(`${p.name} trained a ${E[e.t].n} into a ${E[to].n}`, p.i); e.t = to;
   achieve(p, 'train'); return true;
 }
 function trainOptions(p) {
@@ -624,7 +630,7 @@ function bankPay(p, amt) {
   }
 }
 function breakBank() {
-  G.breaks++;
+  G.breaks++; (G.breakRounds = G.breakRounds || []).push(G.round);
   if (G.breaks === 1) {
     const vals = G.players.map(p => p.reserve), add = vals.reduce((a, b) => a + b, 0);
     const c = {}; vals.forEach(v => c[RESERVE[v]] = (c[RESERVE[v]] || 0) + 1);
@@ -654,12 +660,15 @@ function dinnertime() {
       if (g === 'pizza' && has(p, 'mpizza')) amt += 5 * need[g];
       if (DRINKS.includes(g) && has(p, 'mdrink')) amt += 5 * need[g];
     }
-    earn[p.i] += amt; S.sales.push({h:h.num, dem, i:p.i, amt, unit, dd:best.dd}); h.d = [];
+    earn[p.i] += amt; S.sales.push({h:h.num, dem, i:p.i, amt, unit, dd:best.dd});
+    const T2 = st(p); T2.served++; for (const g in need) T2.items[g] += need[g]; if (T2.firstSale == null) T2.firstSale = G.round;
+    h.d = [];
   }
   for (const p of G.players) {
     const wt = working(p).filter(e => e.t === 'waitress').length * (has(p, 'waitress') ? 5 : 3);
     let tot = earn[p.i] + wt; const cfo = cfoOn(p) ? Math.ceil(tot / 2) : 0; tot += cfo;
     S.earn[p.i] = {sales:earn[p.i], wt, cfo, tot};
+    const T3 = st(p); T3.sales += earn[p.i]; T3.wt += wt; T3.cfo += cfo; T3.bestDinner = Math.max(T3.bestDinner, tot);
     if (tot) bankPay(p, tot);
   }
   for (const p of G.players) { if (p.cash >= 20) achieve(p, 'cash20'); if (p.cash >= 100) achieve(p, 'cash100'); }
@@ -679,7 +688,7 @@ function payNow(p) {
     while (p.cash < salaryInfo(p).due && busy.length) fireEmp(p, busy.shift().u, 'could not pay');
     si = salaryInfo(p);
   }
-  const paid = Math.min(p.cash, si.due); p.cash -= paid; G.bank += paid;
+  const paid = Math.min(p.cash, si.due); p.cash -= paid; G.bank += paid; st(p).paid += paid;
   if (paid >= 20) achieve(p, 'salary20');
   G.summary.pay[p.i] = {paid, gross:si.gross, disc:si.disc};
   if (paid) log(`${p.name} paid $${paid} in salaries`, p.i);
@@ -694,11 +703,13 @@ function endOfRound() {
   }
   for (const p of G.players) {
     const tot = GOODS.reduce((s, g) => s + p.inv[g], 0); if (!tot) continue;
+    st(p).waste += Math.max(0, tot - (G.round >= p.freezerFrom ? 10 : 0));
     if (G.round >= p.freezerFrom) { let keep = 10; for (const g of GOODS) { const k = Math.min(keep, p.inv[g]); keep -= k; if (p.inv[g] > k) S.waste[p.i] = (S.waste[p.i] || '') + ` ${p.inv[g] - k} ${GN[g].toLowerCase()}`; p.inv[g] = k; } }
     else { S.waste[p.i] = fmtGoods(p.inv); GOODS.forEach(g => p.inv[g] = 0); achieve(p, 'waste'); }
   }
   for (const r of G.rests) if (r.soon) { r.soon = false; bump(); }
   for (const k in G.claimed) G.msTaken[k] = 1; G.claimed = {};
+  for (const p of G.players) st(p).cash.push(p.cash);
   G.phase = 'summary'; save(); render();
   if (G.players.every(p => p.ai)) later(startRound, 2200);
 }
@@ -706,7 +717,9 @@ function endGame() {
   G.over = true; G.phase = 'over';
   const rank = [...G.players].sort((a, b) => (b.cash - a.cash) || (G.order.indexOf(a.i) - G.order.indexOf(b.i)));
   log(`Game over. ${rank[0].name} wins with $${rank[0].cash}.`);
-  save(); render();
+  for (const p of G.players) st(p).cash.push(p.cash);
+  G.report = buildReport(); saveHistory(G.report);
+  save(); render(); window.scrollTo && window.scrollTo(0, 0);
 }
 
 // ================================================================ AI
@@ -1173,6 +1186,7 @@ function render() {
 }
 function renderInner() {
   const app = $('#app'); if (!app) return;
+  if (UI.viewReport) { app.innerHTML = `<div class="mast"><div><h1>Drive-Thru Dynasty</h1><div class="sub">Game report</div></div></div>` + reportHTML(UI.viewReport, true) + overlayHTML(); return; }
   if (!G) { app.innerHTML = setupHTML(); return; }
   const hp = activeHuman();
   const humans = G.players.filter(p => !p.ai).length;
@@ -1489,6 +1503,10 @@ function summaryHTML() {
   return h;
 }
 function overHTML() {
+  if (!G.report) { G.report = buildReport(); saveHistory(G.report); save(); }
+  return (G.summary ? dinnerHTML() : '') + reportHTML(G.report, false);
+}
+function overHTMLOld() {
   const rank = [...G.players].sort((a, b) => (b.cash - a.cash) || (G.order.indexOf(a.i) - G.order.indexOf(b.i)));
   let h = (G.summary ? dinnerHTML() : '') + `<div class="card"><h2>${esc(rank[0].name)} wins!</h2><p class="mut">The bank broke twice after ${G.round} turns. Most cash wins; ties go to the earlier turn order.</p>`;
   rank.forEach((p, k) => h += `<div class="sale"><b>${k + 1}.</b> <span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b> ${p.ai ? '(AI ' + p.level + ')' : ''} — $${p.cash} · ${p.ms.length} milestones</div>`);
@@ -1556,6 +1574,7 @@ function setupHTML() {
   }
   h += `<div class="row" style="padding:10px 0"><b>Strategy coach</b><button class="chip ${SETUP.coach ? 'on' : ''}" onclick="SETUP.coach=true;render()">On</button><button class="chip ${!SETUP.coach ? 'on' : ''}" onclick="SETUP.coach=false;render()">Off</button><span class="mut">Short tips each step to learn the game and its strategy.</span></div>`;
   h += `<button class="btn red wide" onclick="newGame(SETUP.p.slice(0,SETUP.n).map(p=>({...p})))">Open for business</button></div>`;
+  h += historyHTML();
   h += `<details class="card"><summary>Rules</summary>${rulesHTML()}</details>`;
   return h;
 }
@@ -1565,7 +1584,158 @@ function resume() {
   step();
 }
 
+// ================================================================ END-OF-GAME REPORT
+const HIST_KEY = 'dtd-history';
+function loadHistory() { try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch (e) { return []; } }
+function saveHistory(R) { try { const h = loadHistory().filter(x => x.id !== R.id); h.unshift(R); localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 30))); } catch (e) {} }
+function buildReport() {
+  const order = [...G.players].sort((a, b) => (b.cash - a.cash) || (G.order.indexOf(a.i) - G.order.indexOf(b.i)));
+  const R = {v:1, id:Date.now().toString(36) + rnd(1e6).toString(36), date:new Date().toISOString().slice(0, 10), rounds:G.round, breaks:G.breakRounds || [], n:G.n,
+    players:order.map((p, k) => {
+      const t = st(p);
+      return {name:p.name, ai:p.ai, level:p.level, color:p.color, cash:p.cash, rank:k + 1, rests:G.rests.filter(r => r.o === p.i).length, staff:p.emps.length - 1,
+        ms:Object.keys(t.msR).sort((a, b) => t.msR[a] - t.msR[b]).map(k2 => [k2, t.msR[k2]]),
+        s:{sales:t.sales, wt:t.wt, cfo:t.cfo, paid:t.paid, served:t.served, items:t.items, hires:t.hires, trains:t.trains, camps:t.camps, fired:t.fired, waste:t.waste, first:t.firstSale, best:t.bestDinner},
+        series:t.cash};
+    })};
+  R.story = storyLines(R);
+  R.players.forEach(p => p.tips = rundown(R, p));
+  return R;
+}
+const campTotal = c => Object.values(c || {}).reduce((a, b) => a + b, 0);
+const income = s => s.sales + s.wt + s.cfo;
+function storyLines(R) {
+  const L = [], W = R.players[0], second = R.players[1];
+  L.push(`${W.name} won with $${W.cash}${second ? `, $${W.cash - second.cash} ahead of ${second.name}` : ''}, after ${R.rounds} turns.`);
+  if (R.breaks.length) L.push(`The bank first broke in turn ${R.breaks[0]}${R.breaks[1] ? ` and ran dry for good in turn ${R.breaks[1]}` : ''}.`);
+  // lead changes
+  let leader = null, changes = 0, firstLead = null;
+  for (let r = 0; r < R.rounds; r++) {
+    let best = null; for (const p of R.players) { const c = (p.series || [])[r]; if (c == null) continue; if (!best || c > best.c) best = {c, name:p.name}; }
+    if (!best || best.c <= 0) continue;
+    if (leader && best.name !== leader) changes++;
+    if (!leader) firstLead = {name:best.name, r:r + 1};
+    leader = best.name;
+  }
+  if (firstLead) L.push(changes ? `${firstLead.name} was first to pull ahead (turn ${firstLead.r}); the lead changed hands ${changes} time${changes === 1 ? '' : 's'}.` : `${firstLead.name} took the lead in turn ${firstLead.r} and never gave it up.`);
+  const firstSale = R.players.filter(p => p.s.first).sort((a, b) => a.s.first - b.s.first)[0];
+  if (firstSale) L.push(`${firstSale.name} made the first sale, in turn ${firstSale.s.first}.`);
+  const topD = [...R.players].sort((a, b) => b.s.best - a.s.best)[0];
+  if (topD && topD.s.best) L.push(`Biggest single dinner: ${topD.name} with $${topD.s.best}.`);
+  const mostMs = [...R.players].sort((a, b) => b.ms.length - a.ms.length)[0];
+  if (mostMs && mostMs.ms.length) L.push(`${mostMs.name} collected the most milestones (${mostMs.ms.length}).`);
+  return L;
+}
+function rundown(R, P) {
+  const W = R.players[0], T = [], s = P.s, inc = income(s);
+  const pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+  if (P.rank === 1) {
+    const src = [['food and drink sales', s.sales], ['waitresses', s.wt], ['CFO bonus', s.cfo]].sort((a, b) => b[1] - a[1])[0];
+    T.push(`You won. Most of your $${inc} income came from ${src[0]} ($${src[1]}).`);
+    const others = R.players.slice(1);
+    const avgServed = others.length ? others.reduce((a, p) => a + p.s.served, 0) / others.length : 0;
+    if (s.served > avgServed * 1.2) T.push(`You served ${s.served} houses, well above your rivals' average of ${Math.round(avgServed)}. Winning houses is what wins games.`);
+    if (s.first && others.every(p => !p.s.first || p.s.first >= s.first)) T.push(`You were first to make a sale (turn ${s.first}), which got your money engine going early.`);
+    const key = P.ms.map(m => m[0]).filter(k => ['train', 'billboard', 'mburger', 'mpizza', 'mdrink', 'cash100', 'waitress', 'price'].includes(k));
+    if (key.length) T.push(`Key milestones helped: ${key.map(k => MS[k].n).join(', ')}.`);
+    if (pct(s.paid, inc) < 25) T.push(`You kept salaries to ${pct(s.paid, inc)}% of income, so most of what you earned stayed in the bank.`);
+    if (T.length < 3) T.push('Next time, try a different opening or a harder AI to stretch yourself.');
+    return T.slice(0, 5);
+  }
+  T.push(`You finished ${ordinal(P.rank)}, $${W.cash - P.cash} behind ${W.name}.`);
+  if (s.served < W.s.served * 0.7) T.push(`${W.name} served ${W.s.served} houses to your ${s.served}. More campaigns near houses you're closest to means more sales.`);
+  if (campTotal(s.camps) < campTotal(W.s.camps)) T.push(`You ran ${campTotal(s.camps)} campaign${campTotal(s.camps) === 1 ? '' : 's'} to ${W.name}'s ${campTotal(W.s.camps)}. Demand only exists where someone advertises.`);
+  if (!s.first || (W.s.first && s.first > W.s.first + 1)) T.push(`Your first sale came ${s.first ? `in turn ${s.first}` : 'never'}${W.s.first ? `, vs turn ${W.s.first} for ${W.name}` : ''}. Have a kitchen and a marketer working by turn 3 or 4.`);
+  if (inc && pct(s.paid, inc) > 35) T.push(`Salaries ate ${pct(s.paid, inc)}% of your income. Fire trained staff who sit on the beach, and aim for “First to train” ($15 off every payday).`);
+  if (s.waste > 12) T.push(`You threw away ${s.waste} items. Make roughly what the houses you can win actually want.`);
+  if (P.rests < W.rests) T.push(`${W.name} had ${W.rests} restaurants to your ${P.rests}. A Local Manager (from a Junior VP) lets you open nearer to more houses.`);
+  if (W.s.cfo > 0 && s.cfo === 0) T.push(`${W.name}'s CFO bonus was worth $${W.s.cfo}. A CFO (from a Senior VP), or reaching $100 first, adds 50% to every dinner.`);
+  const missed = W.ms.map(m => m[0]).filter(k => !P.ms.some(m => m[0] === k) && ['train', 'billboard', 'mburger', 'mpizza', 'mdrink', 'waitress', 'price', 'cash100'].includes(k));
+  if (missed.length) T.push(`${W.name} beat you to: ${missed.slice(0, 3).map(k => MS[k].n).join(', ')}. Early milestones pay off for the whole game.`);
+  if (T.length === 1) T.push('It was close. Small edges like turn order, price ties and a well-placed campaign decided it.');
+  return T.slice(0, 6);
+}
+function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
+function cashChartSVG(R) {
+  const W = 560, H = 220, pad = 34, n = Math.max(1, ...R.players.map(p => (p.series || []).length));
+  const max = Math.max(50, ...R.players.flatMap(p => p.series || []));
+  const x = i => pad + (W - pad - 10) * (n === 1 ? 0.5 : i / (n - 1)), y = v => H - 24 - (H - 40) * v / max;
+  let o = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block" font-family="Archivo,Arial,sans-serif">`;
+  for (const f of [0, .5, 1]) { const v = Math.round(max * f); o += `<line x1="${pad}" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" stroke="#d9c9a8"/><text x="${pad - 4}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#6f6150">$${v}</text>`; }
+  for (let i = 0; i < n; i += Math.max(1, Math.ceil(n / 8))) o += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#6f6150">${i + 1}</text>`;
+  for (const r of R.breaks) if (r <= n) o += `<line x1="${x(r - 1)}" x2="${x(r - 1)}" y1="10" y2="${H - 24}" stroke="#c8442f" stroke-dasharray="4 4"/><text x="${x(r - 1) + 3}" y="20" font-size="10" fill="#c8442f">bank broke</text>`;
+  for (const p of [...R.players].reverse()) {
+    const ser = p.series || []; const pts = ser.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    o += `<polyline points="${pts}" fill="none" stroke="${p.color}" stroke-width="3" stroke-linejoin="round"/>`;
+    const last = ser.length - 1; if (last >= 0) o += `<circle cx="${x(last)}" cy="${y(ser[last])}" r="4" fill="${p.color}" stroke="#2a2420"/>`;
+  }
+  return o + '</svg>';
+}
+function reportHTML(R, shared) {
+  const me = R.players.find(p => !p.ai);
+  let h = `<div class="card rep"><div class="podium">${R.players.map(p => `<div class="pod r${p.rank}" style="--pc:${p.color}"><span class="pr">${ordinal(p.rank)}</span><b>${esc(p.name)}</b><span class="pc">$${p.cash}</span><small>${p.ai ? 'AI ' + p.level : 'Human'}</small></div>`).join('')}</div>`;
+  h += `<p class="mut" style="text-align:center">${R.date} · ${R.n} players · ${R.rounds} turns</p>`;
+  h += `<h3>How the game went</h3><ul class="story">${R.story.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  h += `<h3>Cash by turn</h3>${cashChartSVG(R)}<div class="legend">${R.players.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join('')}</div>`;
+  const rows = [['Final cash', p => '$' + p.cash], ['Food & drink sales', p => '$' + p.s.sales], ['Waitress income', p => '$' + p.s.wt], ['CFO bonus', p => '$' + p.s.cfo], ['Salaries paid', p => '$' + p.s.paid],
+    ['Houses served', p => p.s.served], ['Burgers / pizzas sold', p => `${p.s.items.burger} / ${p.s.items.pizza}`], ['Drinks sold', p => p.s.items.soda + p.s.items.lemonade + p.s.items.beer],
+    ['Best dinner', p => '$' + p.s.best], ['First sale', p => p.s.first ? 'Turn ' + p.s.first : '—'], ['Campaigns', p => campTotal(p.s.camps)], ['Restaurants', p => p.rests],
+    ['Hires / trainings', p => `${p.s.hires} / ${p.s.trains}`], ['Staff at end', p => p.staff], ['Let go', p => p.s.fired], ['Items thrown away', p => p.s.waste], ['Milestones', p => p.ms.length]];
+  h += `<h3>Stats</h3><div class="scroll"><table class="rt"><thead><tr><th></th>${R.players.map(p => `<th style="color:${p.color}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${R.players.map(p => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  h += `<h3>Milestones</h3>${R.players.map(p => `<div class="sale"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>: ${p.ms.length ? p.ms.map(([k, r]) => `${MS[k] ? MS[k].n : k} <span class="mut">(t${r})</span>`).join(', ') : '<span class="mut">none</span>'}</div>`).join('')}`;
+  const focus = R.players.filter(p => !p.ai);
+  for (const p of (focus.length ? focus : [R.players[0]])) h += `<div class="tip" style="margin-top:12px"><b class="tt">Rundown · ${esc(p.name)}</b><ul>${p.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
+  h += `<div class="row" style="margin-top:10px"><button class="btn teal" onclick="shareReport()">Share results</button><button class="btn plain" onclick="copySummary()">Copy summary</button></div><div id="shareout" class="mut" style="margin-top:6px;word-break:break-all"></div>`;
+  h += shared ? `<button class="btn red wide" onclick="history.replaceState(null,'',location.pathname);UI={};render()">Play Drive-Thru Dynasty</button>` : `<button class="btn red wide" onclick="uiQuit()">New game</button>`;
+  UI.curReport = R;
+  return h + `</div>`;
+}
+// ---- sharing: the whole report travels inside the link (#r=...)
+async function encodeReport(R) {
+  const json = JSON.stringify(R), bytes = new TextEncoder().encode(json);
+  let data = bytes, tag = 'j';
+  try { if (typeof CompressionStream !== 'undefined') { const cs = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw')); data = new Uint8Array(await new Response(cs).arrayBuffer()); tag = 'z'; } } catch (e) { data = bytes; tag = 'j'; }
+  let bin = ''; for (let i = 0; i < data.length; i++) bin += String.fromCharCode(data[i]);
+  return tag + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function decodeReport(str) {
+  const tag = str[0], b64 = str.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '==='.slice((b64.length + 3) % 4)), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  let out = bytes;
+  if (tag === 'z') { const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')); out = new Uint8Array(await new Response(ds).arrayBuffer()); }
+  return JSON.parse(new TextDecoder().decode(out));
+}
+function summaryText(R) {
+  return `Drive-Thru Dynasty (${R.date}, ${R.rounds} turns)\n` + R.players.map(p => `${p.rank}. ${p.name}${p.ai ? ' (AI ' + p.level + ')' : ''}: $${p.cash}, ${p.s.served} houses served, ${p.ms.length} milestones`).join('\n');
+}
+async function shareReport() {
+  const R = UI.curReport; if (!R) return; const out = document.getElementById('shareout');
+  const url = `${location.origin}${location.pathname}#r=${await encodeReport(R)}`;
+  const text = summaryText(R);
+  try { if (navigator.share) { await navigator.share({title:'Drive-Thru Dynasty results', text, url}); if (out) out.textContent = 'Shared.'; return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); if (out) out.textContent = 'Link copied. Anyone who opens it sees this report.'; }
+  catch (e) { if (out) out.innerHTML = `Copy this link: <input type="text" style="width:100%" value="${esc(url)}" onclick="this.select()">`; }
+}
+async function copySummary() {
+  const R = UI.curReport, out = document.getElementById('shareout'); if (!R) return;
+  try { await navigator.clipboard.writeText(summaryText(R)); if (out) out.textContent = 'Summary copied.'; } catch (e) { if (out) out.innerHTML = `<textarea style="width:100%;height:90px">${esc(summaryText(R))}</textarea>`; }
+}
+function historyHTML() {
+  const H = loadHistory(); if (!H.length) return '';
+  return `<details class="card" ${UI.histOpen ? 'open' : ''} ontoggle="UI.histOpen=this.open"><summary>Past results (${H.length})</summary>${H.map((R, k) => `<div class="hrow"><button class="btn sm plain" onclick="openHistory(${k})">View</button><span><b>${R.date}</b> · ${esc(R.players[0].name)} won with $${R.players[0].cash} · ${R.players.map(p => esc(p.name)).join(', ')}</span><button class="btn sm plain" title="Delete" onclick="deleteHistory(${k})">✕</button></div>`).join('')}</details>`;
+}
+function openHistory(k) { const R = loadHistory()[k]; if (R) { UI.viewReport = R; render(); window.scrollTo && window.scrollTo(0, 0); } }
+function deleteHistory(k) { const H = loadHistory(); H.splice(k, 1); try { localStorage.setItem(HIST_KEY, JSON.stringify(H)); } catch (e) {} render(); }
+async function openSharedFromHash() {
+  const m = (location.hash || '').match(/^#r=(.+)$/); if (!m) return;
+  try { UI.viewReport = await decodeReport(m[1]); render(); }
+  catch (e) { const app = $('#app'); if (app) app.innerHTML += '<div class="card warn">This results link could not be opened. It may have been cut off when it was copied.</div>'; }
+}
+
 // ================================================================ INIT
 SETUP = {n:4, coach:true, p:[{name:'You', ai:false, level:'medium'}, {name:'Betty', ai:true, level:'easy'}, {name:'Bruno', ai:true, level:'medium'}, {name:'Bea', ai:true, level:'hard'}]};
-let rT; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (G) render(); }, 150); });
+let rT; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (G || UI.viewReport) render(); }, 150); });
 render();
+openSharedFromHash();
+window.addEventListener('hashchange', openSharedFromHash);
