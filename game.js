@@ -1589,12 +1589,17 @@ function setupHTML() {
   const S = SETUP, sv = loadSave();
   let h = `<div class="hero"><h1>Drive-Thru<br><span>Dynasty</span></h1><p>Build a burger-and-pizza empire one employee at a time.</p></div>`;
   if (sv && !sv.over) h += `<button class="btn teal wide" onclick="resume()">Continue saved game (turn ${sv.round || 1})</button>`;
-  h += `<div class="card"><h2>New game</h2><div class="row">${[2, 3, 4].map(n => `<button class="chip ${S.n === n ? 'on' : ''}" onclick="SETUP.n=${n};render()">${n} players</button>`).join('')}</div>`;
+  const seg = (opts, cur, fn) => `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" onclick="${fn(v)}">${l}</button>`).join('')}</div>`;
+  h += `<div class="card"><h2>New game</h2><div class="slabel">Players</div>${seg([[2, '2'], [3, '3'], [4, '4']], S.n, v => `SETUP.n=${v};render()`)}`;
+  h += `<div class="seats">`;
   for (let i = 0; i < S.n; i++) {
     const p = S.p[i];
-    h += `<div class="row" style="padding:8px 0;border-bottom:1px dashed var(--line)"><span class="dot" style="background:${PCOL[i]}"></span><input type="text" maxlength="14" value="${esc(p.name)}" oninput="SETUP.p[${i}].name=this.value"><button class="chip ${!p.ai ? 'on' : ''}" onclick="SETUP.p[${i}].ai=false;render()">Human</button><button class="chip ${p.ai ? 'on' : ''}" onclick="SETUP.p[${i}].ai=true;render()">AI</button>${p.ai ? ['easy', 'medium', 'hard'].map(l => `<button class="chip ${p.level === l ? 'on' : ''}" onclick="SETUP.p[${i}].level='${l}';render()">${l[0].toUpperCase() + l.slice(1)}</button>`).join('') : ''}</div>`;
+    h += `<div class="seat" style="--pc:${PCOL[i]}"><div class="seathead"><span class="seatno">Seat ${i + 1}</span>${seg([[0, 'Human'], [1, 'AI']], p.ai ? 1 : 0, v => `SETUP.p[${i}].ai=${v ? 'true' : 'false'};render()`)}</div>
+      <input type="text" maxlength="14" value="${esc(p.name)}" aria-label="Name for seat ${i + 1}" oninput="SETUP.p[${i}].name=this.value">
+      ${p.ai ? `<div class="slabel">Difficulty</div>${seg([['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], p.level, v => `SETUP.p[${i}].level='${v}';render()`)}` : ''}</div>`;
   }
-  h += `<div class="row" style="padding:10px 0"><b>Strategy coach</b><button class="chip ${SETUP.coach ? 'on' : ''}" onclick="SETUP.coach=true;render()">On</button><button class="chip ${!SETUP.coach ? 'on' : ''}" onclick="SETUP.coach=false;render()">Off</button><span class="mut">Short tips each step to learn the game and its strategy.</span></div>`;
+  h += `</div>`;
+  h += `<div class="coachrow"><div><b>Strategy coach</b><div class="mut">Short tips each step to learn the game and its strategy.</div></div>${seg([[1, 'On'], [0, 'Off']], SETUP.coach ? 1 : 0, v => `SETUP.coach=${v ? 'true' : 'false'};render()`)}</div>`;
   h += `<button class="btn red wide" onclick="newGame(SETUP.p.slice(0,SETUP.n).map(p=>({...p})))">Open for business</button></div>`;
   h += historyHTML();
   h += `<details class="card"><summary>Rules</summary>${rulesHTML()}</details>`;

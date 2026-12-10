@@ -99,6 +99,19 @@ table.rt td:first-child,table.rt th:first-child{text-align:left;color:var(--mut)
 .hiresel{width:100%;max-width:none;font-size:15px;padding:9px;margin:4px 0 6px}
 .rolecard{border:2px solid var(--ink);border-left:10px solid var(--lc);border-radius:8px;background:#fff;padding:8px 10px;font-size:13.5px;display:flex;flex-direction:column;gap:4px}
 .rolecard b{font-size:15px}
+.slabel{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin:10px 0 4px}
+.seg{display:flex;border:2px solid var(--ink);border-radius:8px;overflow:hidden;background:#fff}
+.seg button{flex:1;border:0;border-left:2px solid var(--ink);background:transparent;font:800 14px Archivo,sans-serif;color:var(--ink);padding:8px 10px;cursor:pointer;min-height:38px}
+.seg button:first-child{border-left:0}
+.seg button.on{background:var(--ink);color:#fff}
+.seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-top:12px}
+.seat{border:2px solid var(--ink);border-top:8px solid var(--pc);border-radius:8px;background:#fff;padding:8px 10px 10px}
+.seathead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.seathead .seg{width:150px;flex:none}
+.seatno{font:15px/1 "Alfa Slab One",Georgia,serif;color:var(--ink)}
+.seat input[type=text]{width:100%}
+.coachrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding-top:12px;border-top:2px dashed var(--line)}
+.coachrow .seg{width:120px;flex:none}
 .tree{font-size:13px;line-height:1.6}
 .tree b{font-weight:800}
 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid var(--ink);vertical-align:-1px;margin-right:4px}
