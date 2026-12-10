@@ -35,12 +35,6 @@ async function readBody(req) {
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
-    if (req.method === 'GET' && req.query.selftest === '1') {
-      const p = 'selftest/ping.json', t = Date.now();
-      await store(p, { results: [{ id: 't' + t, players: [] }], deleted: [] });
-      const back = await load(p);
-      return res.status(200).json({ wrote: t, readBack: back.results[0] && back.results[0].id === 't' + t });
-    }
     if (req.method === 'GET') {
       const code = String(req.query.code || '').toUpperCase();
       if (!CODE.test(code)) return res.status(400).json({ error: 'bad code' });
