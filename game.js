@@ -297,7 +297,7 @@ function liveAssign(p) {
 }
 function orgChartHTML(p, assign) {
   const a = assign || liveAssign(p);
-  const box = (e, cls) => `<div class="ob${cls ? ' ' + cls : ''}" style="--lc:${LINES[E[e.t].line][1]}">${oname(e.t)}${salaried(e.t) ? '<i>$5</i>' : ''}</div>`;
+  const box = (e, cls) => `<div class="ob${cls ? ' ' + cls : ''}" style="--lc:${LINES[E[e.t].line][1]}">${isMgr(e.t) ? `<span class="onum">#${e.u}</span>` : ''}${oname(e.t)}${salaried(e.t) ? '<i>$5</i>' : ''}</div>`;
   const empty = n => Array.from({length:Math.max(0, n)}, () => '<div class="ob empty">open slot</div>').join('');
   const under = b => sortEmps(p).filter(e => e.t !== 'ceo' && e.st !== 'busy' && String(a[e.u]) === String(b));
   const top = under('ceo');
