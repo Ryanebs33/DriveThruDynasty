@@ -1200,7 +1200,7 @@ function renderInner() {
 function mastHTML() {
   const ph = {setupPlace:'Setup: restaurants', setupReserve:'Setup: reserve cards', restructure:'1 Restructuring', order:'2 Order of business', work:'3 Working 9 to 5', payday:'4–5 Dinner & payday', summary:'6–7 Marketing & clean-up', over:'Game over'}[G.phase];
   return `<div class="mast"><div><h1>Drive-Thru Dynasty</h1><div class="sub">Turn ${G.round || '–'} · ${ph}</div></div>
-  <div class="row"><span class="sub">Bank ${G.breaks >= 2 ? 'broke' : '$' + G.bank}${G.breaks === 1 ? ' (broke once)' : ''} · CEO slots ${G.ceoSlots}</span><button class="btn sm" onclick="UI.msv=1;render()">Milestones <b>${msOpenCount()}</b></button><button class="btn sm plain" onclick="UI.rules=1;render()">Rules</button><button class="btn sm plain" onclick="UI.menu=1;render()">Menu</button></div></div>`;
+  <div class="row"><span class="sub">Bank ${G.breaks >= 2 ? 'broke' : '$' + G.bank}${G.breaks === 1 ? ' (broke once)' : ''} · CEO slots ${G.ceoSlots}</span><button class="btn sm" onclick="UI.msv=1;render()">Milestones <b>${msOpenCount()}</b></button><button class="btn sm plain" onclick="UI.stats=1;render()">Stats</button><button class="btn sm plain" onclick="UI.rules=1;render()">Rules</button><button class="btn sm plain" onclick="UI.menu=1;render()">Menu</button></div></div>`;
 }
 function plHTML(p) {
   const cur = activeHuman() === p || (G.phase === 'work' && G.ti < G.order.length && curP() === p) || (G.seq && G.seq[G.si] === p.i && G.phase !== 'work');
@@ -1576,6 +1576,7 @@ function msBoardHTML() {
 }
 function overlayHTML() {
   if (UI.msv) return `<div class="ovl" onclick="if(event.target===this){UI.msv=0;render()}"><div class="card">${msBoardHTML()}<button class="btn wide" onclick="UI.msv=0;render()">Close</button></div></div>`;
+  if (UI.stats) return `<div class="ovl" onclick="if(event.target===this){UI.stats=0;render()}"><div class="card rep"><h2>Stats</h2>${liveStatsHTML()}<button class="btn wide" onclick="UI.stats=0;render()">Close</button></div></div>`;
   if (UI.rules) return `<div class="ovl" onclick="if(event.target===this){UI.rules=0;render()}"><div class="card">${rulesHTML()}<button class="btn wide" onclick="UI.rules=0;render()">Close</button></div></div>`;
   if (UI.menu) return `<div class="ovl" onclick="if(event.target===this){UI.menu=0;render()}"><div class="card"><h2>Menu</h2><p class="mut">The game saves automatically on this device.</p><button class="btn ${G.coach ? 'teal' : 'plain'} wide" onclick="G.coach=!G.coach;UI.coachHide=0;save();render()">Strategy coach: ${G.coach ? 'On' : 'Off'}</button><button class="btn wide" onclick="UI.menu=0;render()">Back to game</button><button class="btn red wide" onclick="uiQuit()">Quit to main menu</button></div></div>`;
   if (UI.view != null) {
@@ -1589,18 +1590,20 @@ function setupHTML() {
   const S = SETUP, sv = loadSave();
   let h = `<div class="hero"><h1>Drive-Thru<br><span>Dynasty</span></h1><p>Build a burger-and-pizza empire one employee at a time.</p></div>`;
   if (sv && !sv.over) h += `<button class="btn teal wide" onclick="resume()">Continue saved game (turn ${sv.round || 1})</button>`;
-  const seg = (opts, cur, fn) => `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" onclick="${fn(v)}">${l}</button>`).join('')}</div>`;
-  h += `<div class="card"><h2>New game</h2><div class="slabel">Players</div>${seg([[2, '2'], [3, '3'], [4, '4']], S.n, v => `SETUP.n=${v};render()`)}`;
+  const seg = (opts, cur, fn, cls = '') => `<div class="seg ${cls}">${opts.map(([v, l, sub]) => `<button class="${v === cur ? 'on' : ''}" onclick="${fn(v)}">${l}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
+  h += `<div class="card setup"><div class="stitle"><h2>Open a new franchise</h2><span class="mut">Pick your table and who's running each chain.</span></div>`;
+  h += `<div class="countrow"><span class="slabel">Table for</span>${seg([[2, '2'], [3, '3'], [4, '4']], S.n, v => `SETUP.n=${v};render()`, 'count')}</div>`;
   h += `<div class="seats">`;
   for (let i = 0; i < S.n; i++) {
     const p = S.p[i];
-    h += `<div class="seat" style="--pc:${PCOL[i]}"><div class="seathead"><span class="seatno">Seat ${i + 1}</span>${seg([[0, 'Human'], [1, 'AI']], p.ai ? 1 : 0, v => `SETUP.p[${i}].ai=${v ? 'true' : 'false'};render()`)}</div>
-      <input type="text" maxlength="14" value="${esc(p.name)}" aria-label="Name for seat ${i + 1}" oninput="SETUP.p[${i}].name=this.value">
-      ${p.ai ? `<div class="slabel">Difficulty</div>${seg([['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], p.level, v => `SETUP.p[${i}].level='${v}';render()`)}` : ''}</div>`;
+    h += `<div class="seat" style="--pc:${PCOL[i]}"><div class="badgeband"><span>Hello, my name is</span><span class="seatno">Chain ${i + 1}</span></div>
+      <div class="seatbody"><input type="text" class="badgename" maxlength="14" value="${esc(p.name)}" aria-label="Name for chain ${i + 1}" oninput="SETUP.p[${i}].name=this.value">
+      ${seg([[0, 'Human'], [1, 'Computer']], p.ai ? 1 : 0, v => `SETUP.p[${i}].ai=${v ? 'true' : 'false'};render()`, 'pc')}
+      ${p.ai ? `<div class="slabel">Skill</div>${seg([['easy', 'Easy', 'trainee'], ['medium', 'Medium', 'manager'], ['hard', 'Hard', 'tycoon']], p.level, v => `SETUP.p[${i}].level='${v}';render()`, 'pc lv')}` : `<div class="humnote">You'll play this chain.</div>`}</div></div>`;
   }
   h += `</div>`;
   h += `<div class="coachrow"><div><b>Strategy coach</b><div class="mut">Short tips each step to learn the game and its strategy.</div></div>${seg([[1, 'On'], [0, 'Off']], SETUP.coach ? 1 : 0, v => `SETUP.coach=${v ? 'true' : 'false'};render()`)}</div>`;
-  h += `<button class="btn red wide" onclick="newGame(SETUP.p.slice(0,SETUP.n).map(p=>({...p})))">Open for business</button></div>`;
+  h += `<button class="btn red wide big" onclick="newGame(SETUP.p.slice(0,SETUP.n).map(p=>({...p})))">Open for business</button></div>`;
   h += historyHTML();
   h += `<details class="card"><summary>Rules</summary>${rulesHTML()}</details>`;
   return h;
@@ -1698,17 +1701,24 @@ function cashChartSVG(R) {
   }
   return o + '</svg>';
 }
+function statsTableHTML(R) {
+  const rows = [['Final cash', p => '$' + p.cash], ['Food & drink sales', p => '$' + p.s.sales], ['Waitress income', p => '$' + p.s.wt], ['CFO bonus', p => '$' + p.s.cfo], ['Salaries paid', p => '$' + p.s.paid],
+    ['Houses served', p => p.s.served], ['Burgers / pizzas sold', p => `${p.s.items.burger} / ${p.s.items.pizza}`], ['Drinks sold', p => p.s.items.soda + p.s.items.lemonade + p.s.items.beer],
+    ['Best dinner', p => '$' + p.s.best], ['First sale', p => p.s.first ? 'Turn ' + p.s.first : '—'], ['Campaigns', p => campTotal(p.s.camps)], ['Restaurants', p => p.rests],
+    ['Hires / trainings', p => `${p.s.hires} / ${p.s.trains}`], ['Staff at end', p => p.staff], ['Let go', p => p.s.fired], ['Items thrown away', p => p.s.waste], ['Milestones', p => p.ms.length]];
+  return `<div class="scroll"><table class="rt"><thead><tr><th></th>${R.players.map(p => `<th style="color:${p.color}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${R.players.map(p => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function liveStatsHTML() {
+  let R; try { R = buildReport(); } catch (e) { return '<p class="mut">Stats will appear once the first turn is under way.</p>'; }
+  return `<p class="mut">Live standings after ${G.round || 0} turn${G.round === 1 ? '' : 's'}, highest cash first. The full report with a rundown comes at game end.</p><h3>Cash by turn</h3>${cashChartSVG(R)}<div class="legend">${R.players.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join('')}</div><h3>Stats</h3>${statsTableHTML(R)}`;
+}
 function reportHTML(R, shared) {
   const me = R.players.find(p => !p.ai);
   let h = `<div class="card rep"><div class="podium">${R.players.map(p => `<div class="pod r${p.rank}" style="--pc:${p.color}"><span class="pr">${ordinal(p.rank)}</span><b>${esc(p.name)}</b><span class="pc">$${p.cash}</span><small>${p.ai ? 'AI ' + p.level : 'Human'}</small></div>`).join('')}</div>`;
   h += `<p class="mut" style="text-align:center">${R.date} · ${R.n} players · ${R.rounds} turns</p>`;
   h += `<h3>How the game went</h3><ul class="story">${R.story.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
   h += `<h3>Cash by turn</h3>${cashChartSVG(R)}<div class="legend">${R.players.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join('')}</div>`;
-  const rows = [['Final cash', p => '$' + p.cash], ['Food & drink sales', p => '$' + p.s.sales], ['Waitress income', p => '$' + p.s.wt], ['CFO bonus', p => '$' + p.s.cfo], ['Salaries paid', p => '$' + p.s.paid],
-    ['Houses served', p => p.s.served], ['Burgers / pizzas sold', p => `${p.s.items.burger} / ${p.s.items.pizza}`], ['Drinks sold', p => p.s.items.soda + p.s.items.lemonade + p.s.items.beer],
-    ['Best dinner', p => '$' + p.s.best], ['First sale', p => p.s.first ? 'Turn ' + p.s.first : '—'], ['Campaigns', p => campTotal(p.s.camps)], ['Restaurants', p => p.rests],
-    ['Hires / trainings', p => `${p.s.hires} / ${p.s.trains}`], ['Staff at end', p => p.staff], ['Let go', p => p.s.fired], ['Items thrown away', p => p.s.waste], ['Milestones', p => p.ms.length]];
-  h += `<h3>Stats</h3><div class="scroll"><table class="rt"><thead><tr><th></th>${R.players.map(p => `<th style="color:${p.color}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, f]) => `<tr><td>${l}</td>${R.players.map(p => `<td>${f(p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  h += `<h3>Stats</h3>${statsTableHTML(R)}`;
   h += `<h3>Milestones</h3>${R.players.map(p => `<div class="sale"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>: ${p.ms.length ? p.ms.map(([k, r]) => `${MS[k] ? MS[k].n : k} <span class="mut">(t${r})</span>`).join(', ') : '<span class="mut">none</span>'}</div>`).join('')}`;
   const focus = R.players.filter(p => !p.ai);
   for (const p of (focus.length ? focus : [R.players[0]])) h += `<div class="tip" style="margin-top:12px"><b class="tt">Rundown · ${esc(p.name)}</b><ul>${p.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
@@ -1749,8 +1759,9 @@ async function copySummary() {
   try { await navigator.clipboard.writeText(summaryText(R)); if (out) out.textContent = 'Summary copied.'; } catch (e) { if (out) out.innerHTML = `<textarea style="width:100%;height:90px">${esc(summaryText(R))}</textarea>`; }
 }
 function historyHTML() {
-  const H = loadHistory(); if (!H.length) return '';
-  return `<details class="card" ${UI.histOpen ? 'open' : ''} ontoggle="UI.histOpen=this.open"><summary>Past results (${H.length})</summary>${H.map((R, k) => `<div class="hrow"><button class="btn sm plain" onclick="openHistory(${k})">View</button><span><b>${R.date}</b> · ${esc(R.players[0].name)} won with $${R.players[0].cash} · ${R.players.map(p => esc(p.name)).join(', ')}</span><button class="btn sm plain" title="Delete" onclick="deleteHistory(${k})">✕</button></div>`).join('')}</details>`;
+  const H = loadHistory();
+  if (!H.length) return `<div class="card"><h2>Past results &amp; stats</h2><p class="mut">Finish a game and its full report (stats, cash chart, rundown and share link) is saved here. During a game, tap <b>Stats</b> at the top for live numbers.</p></div>`;
+  return `<details class="card" ${UI.histOpen ? 'open' : ''} ontoggle="UI.histOpen=this.open"><summary>Past results &amp; stats (${H.length})</summary>${H.map((R, k) => `<div class="hrow"><button class="btn sm plain" onclick="openHistory(${k})">View</button><span><b>${R.date}</b> · ${esc(R.players[0].name)} won with $${R.players[0].cash} · ${R.players.map(p => esc(p.name)).join(', ')}</span><button class="btn sm plain" title="Delete" onclick="deleteHistory(${k})">✕</button></div>`).join('')}</details>`;
 }
 function openHistory(k) { const R = loadHistory()[k]; if (R) { UI.viewReport = R; render(); window.scrollTo && window.scrollTo(0, 0); } }
 function deleteHistory(k) { const H = loadHistory(); H.splice(k, 1); try { localStorage.setItem(HIST_KEY, JSON.stringify(H)); } catch (e) {} render(); }

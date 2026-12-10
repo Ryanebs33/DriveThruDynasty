@@ -99,19 +99,29 @@ table.rt td:first-child,table.rt th:first-child{text-align:left;color:var(--mut)
 .hiresel{width:100%;max-width:none;font-size:15px;padding:9px;margin:4px 0 6px}
 .rolecard{border:2px solid var(--ink);border-left:10px solid var(--lc);border-radius:8px;background:#fff;padding:8px 10px;font-size:13.5px;display:flex;flex-direction:column;gap:4px}
 .rolecard b{font-size:15px}
-.slabel{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin:10px 0 4px}
-.seg{display:flex;border:2px solid var(--ink);border-radius:8px;overflow:hidden;background:#fff}
-.seg button{flex:1;border:0;border-left:2px solid var(--ink);background:transparent;font:800 14px Archivo,sans-serif;color:var(--ink);padding:8px 10px;cursor:pointer;min-height:38px}
+.slabel{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:10px 0 4px}
+.setup .stitle{border-bottom:3px double var(--ink);padding-bottom:8px;margin-bottom:10px}
+.setup .stitle h2{color:var(--red);font-size:24px;margin:0 0 2px}
+.countrow{display:flex;align-items:center;gap:12px}
+.countrow .slabel{margin:0;flex:none;font:16px/1 "Alfa Slab One",Georgia,serif;letter-spacing:0;text-transform:none;color:var(--ink)}
+.seg{display:flex;border:2px solid var(--ink);border-radius:8px;overflow:hidden;background:#fff;box-shadow:2px 2px 0 var(--ink)}
+.seg.count{flex:1;max-width:240px}
+.seg button{flex:1;border:0;border-left:2px solid var(--ink);background:transparent;font:800 14px Archivo,sans-serif;color:var(--ink);padding:7px 8px;cursor:pointer;min-height:38px;line-height:1.1}
+.seg button small{display:block;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;opacity:.7;margin-top:1px}
 .seg button:first-child{border-left:0}
-.seg button.on{background:var(--ink);color:#fff}
-.seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px;margin-top:12px}
-.seat{border:2px solid var(--ink);border-top:8px solid var(--pc);border-radius:8px;background:#fff;padding:8px 10px 10px}
-.seathead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
-.seathead .seg{width:150px;flex:none}
-.seatno{font:15px/1 "Alfa Slab One",Georgia,serif;color:var(--ink)}
-.seat input[type=text]{width:100%}
-.coachrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding-top:12px;border-top:2px dashed var(--line)}
+.seg button.on{background:var(--red);color:#fff}
+.seg.pc button.on{background:var(--pc);color:#fff}
+.seats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin-top:14px}
+.seat{border:3px solid var(--ink);border-radius:10px;background:#fff;overflow:hidden;box-shadow:3px 3px 0 var(--ink)}
+.badgeband{background:var(--pc);color:#fff;display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-bottom:3px solid var(--ink);font:800 11px Archivo,sans-serif;text-transform:uppercase;letter-spacing:.09em}
+.badgeband .seatno{background:var(--paper2);color:var(--ink);border:2px solid var(--ink);border-radius:20px;padding:1px 8px;letter-spacing:.04em}
+.seatbody{padding:8px 10px 10px;background:repeating-linear-gradient(transparent 0 27px,rgba(42,36,32,.05) 27px 28px),#fff}
+.seat input.badgename{width:100%;border:0;border-bottom:2px dashed var(--ink);border-radius:0;background:transparent;font:22px/1.2 "Alfa Slab One",Georgia,serif;color:var(--ink);padding:2px 2px 4px;margin-bottom:10px;text-align:center}
+.seat input.badgename:focus{outline:none;border-bottom-style:solid;border-bottom-color:var(--pc)}
+.humnote{font-size:12px;color:var(--mut);margin-top:8px;text-align:center;font-style:italic}
+.coachrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:10px 12px;border:2px dashed var(--ink);border-radius:8px;background:var(--paper)}
 .coachrow .seg{width:120px;flex:none}
+.btn.big{font-size:18px;padding:12px;margin-top:14px;font-family:"Alfa Slab One",Georgia,serif;letter-spacing:.02em}
 .tree{font-size:13px;line-height:1.6}
 .tree b{font-weight:800}
 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid var(--ink);vertical-align:-1px;margin-right:4px}
