@@ -81,7 +81,7 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const inv0 = () => ({burger:0, pizza:0, soda:0, lemonade:0, beer:0});
 const N4 = [[1,0],[-1,0],[0,1],[0,-1]];
-let G = null, UI = {}, SETUP = null, RUN = 0, C = {ver:-1};
+let ENTERED = 0, G = null, UI = {}, SETUP = null, RUN = 0, C = {ver:-1};
 function later(fn, ms) { const id = RUN; setTimeout(() => { if (id === RUN) fn(); }, ms); }
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} }
 function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
@@ -1187,6 +1187,7 @@ function render() {
 function renderInner() {
   const app = $('#app'); if (!app) return;
   if (UI.viewReport) { app.innerHTML = `<div class="mast"><div><h1>Drive-Thru Dynasty</h1><div class="sub">Game report</div></div></div>` + reportHTML(UI.viewReport, true) + overlayHTML(); return; }
+  if (!G && !ENTERED) { app.innerHTML = titleHTML(); return; }
   if (!G) { app.innerHTML = setupHTML(); return; }
   const hp = activeHuman();
   const humans = G.players.filter(p => !p.ai).length;
@@ -1585,6 +1586,43 @@ function overlayHTML() {
     return `<div class="ovl" onclick="if(event.target===this){UI.view=null;render()}"><div class="card"><h2 style="color:${p.color}">${esc(p.name)}</h2><p class="mut">${p.ai ? 'AI ' + p.level : 'Human'} · $${p.cash} · price $${price(p)} · ${G.rests.filter(r => r.o === p.i).length} restaurants · payday $${salaryInfo(p).due}</p><p class="mut">Stock: ${fmtGoods(p.inv) || 'none'} · Reserve card: ${seeRes && p.reserve ? '$' + p.reserve : 'hidden'}</p><h3>Company chart</h3>${orgChartHTML(p)}<h3>Staff</h3>${sortEmps(p).map(e => empRow(p, e, `<span class="mut">${e.st === 'work' ? 'working' : e.st === 'busy' ? 'busy' : 'beach'}</span>`)).join('')}<h3>Milestones</h3>${p.ms.length ? p.ms.map(k => `<div class="sale"><b>${MS[k].n}</b> — ${MS[k].d}</div>`).join('') : '<p class="mut">None yet.</p>'}<button class="btn wide" onclick="UI.view=null;render()">Close</button></div></div>`;
   }
   return '';
+}
+// ================================================================ TITLE PAGE
+function titleSignSVG() {
+  // Original roadside pylon sign, drawn for this game.
+  const bulbs = [];
+  for (let k = 0; k < 15; k++) bulbs.push(`<circle class="bulb" style="animation-delay:${(k % 3) * .35}s" cx="${62 + k * 17.5}" cy="118" r="3.2"/>`);
+  for (let k = 0; k < 15; k++) bulbs.push(`<circle class="bulb" style="animation-delay:${((k + 1) % 3) * .35}s" cx="${62 + k * 17.5}" cy="196" r="3.2"/>`);
+  const rays = Array.from({length: 12}, (_, k) => { const a = k * Math.PI / 6; return `<line x1="${180 + Math.cos(a) * 14}" y1="${46 + Math.sin(a) * 14}" x2="${180 + Math.cos(a) * 34}" y2="${46 + Math.sin(a) * 34}"/>`; }).join('');
+  return `<svg class="tsign" viewBox="0 0 360 330" role="img" aria-label="Drive-Thru Dynasty roadside sign">
+    <rect x="168" y="200" width="24" height="120" fill="#2a2420"/><rect x="172" y="200" width="6" height="120" fill="#4a4038"/>
+    <rect x="120" y="314" width="120" height="12" rx="3" fill="#2a2420"/>
+    <g stroke="#e0a526" stroke-width="5" stroke-linecap="round">${rays}</g>
+    <circle cx="180" cy="46" r="11" fill="#e0a526" stroke="#2a2420" stroke-width="3"/>
+    <line x1="180" y1="80" x2="180" y2="106" stroke="#2a2420" stroke-width="6"/>
+    <path d="M40 106 L330 100 L320 208 L50 214 Z" fill="#2a2420" transform="translate(5 5)"/>
+    <path d="M40 106 L330 100 L320 208 L50 214 Z" fill="#fbf5e8" stroke="#2a2420" stroke-width="4"/>
+    <g fill="#e0a526" stroke="#2a2420" stroke-width="1">${bulbs.join('')}</g>
+    <text x="185" y="150" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="800" font-size="17" letter-spacing="6" fill="#2f7f7a">DRIVE-THRU</text>
+    <text x="185" y="184" text-anchor="middle" font-family="'Alfa Slab One',Georgia,serif" font-size="38" fill="#2a2420" transform="translate(2.5 2.5)">DYNASTY</text>
+    <text x="185" y="184" text-anchor="middle" font-family="'Alfa Slab One',Georgia,serif" font-size="38" fill="#c8442f">DYNASTY</text>
+    <path d="M232 228 h86 l16 16 l-16 16 h-86 Z" fill="#2f7f7a" stroke="#2a2420" stroke-width="3"/>
+    <text x="272" y="249" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="800" font-size="12" letter-spacing="2" fill="#fbf5e8">OPEN</text>
+    <path d="M128 232 h-70 l-14 14 l14 14 h70 Z" fill="#e0a526" stroke="#2a2420" stroke-width="3"/>
+    <text x="92" y="251" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="800" font-size="11" letter-spacing="1.5" fill="#2a2420">BURGERS</text>
+  </svg>`;
+}
+function titleHTML() {
+  const sv = loadSave(), H = loadHistory();
+  return `<div class="title"><div class="trays"></div><div class="tinner">
+    <div class="tribbon">Est. 1958 · Franchise No. 1</div>
+    ${titleSignSVG()}
+    <p class="ttag">Hire the crew. Run the ads. Undercut the competition.<br>The fast-food empire game for 2 to 4 tycoons.</p>
+    <button class="btn tenter" onclick="ENTERED=1;render();window.scrollTo&&window.scrollTo(0,0)">Come on in</button>
+    ${sv && !sv.over ? `<button class="btn teal tsub" onclick="ENTERED=1;resume()">Continue saved game · turn ${sv.round || 1}</button>` : ''}
+    ${H.length ? `<button class="btn plain tsub" onclick="ENTERED=1;UI.histOpen=1;render()">Past results (${H.length})</button>` : ''}
+    <div class="tfine">Human or computer players · Strategy coach for new players · Saves on this device</div>
+  </div></div>`;
 }
 function setupHTML() {
   const S = SETUP, sv = loadSave();
