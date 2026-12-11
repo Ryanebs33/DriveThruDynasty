@@ -65,14 +65,6 @@ module.exports = async (req, res) => {
   try {
     if (req.method === 'GET') {
       const q = req.query || {};
-      if (q.selftest === '1') { // TEMP
-        const k = 'r:SELF:v', s = 'r:SELF:s';
-        await redis([['SET', k, '0', 'EX', 60]]);
-        const [a] = await redis([['EVAL', CAS, '2', k, s, '0', '{"x":1}', '60']]);
-        const [b2] = await redis([['EVAL', CAS, '2', k, s, '0', '{"x":2}', '60']]);
-        const [got] = await redis([['GET', s]]);
-        return send(200, {first: a, staleRejected: b2, stored: got});
-      }
       const code = String(q.code || '').toUpperCase();
       if (!CODE.test(code)) return send(400, {error: 'bad code'});
       if (q.lobby) { const L = await lobby(code); return L ? send(200, L) : send(404, {error: 'no room'}); }
