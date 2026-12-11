@@ -119,6 +119,20 @@ table.rt td:first-child,table.rt th:first-child{text-align:left;color:var(--mut)
 .cloud .code{font:24px/1.1 "Alfa Slab One",Georgia,serif;letter-spacing:.08em;color:var(--red)}
 .cstat{font-size:12px;font-weight:800;margin-top:4px;color:var(--teal)}
 .cstat.sync{color:var(--mut)}.cstat.off{color:var(--red)}
+.seg.wide2{max-width:320px}
+.roomcode{text-align:center;border:3px solid var(--ink);border-radius:10px;background:var(--paper);padding:12px;box-shadow:3px 3px 0 var(--ink)}
+.roomcode .rc{font:44px/1.1 "Alfa Slab One",Georgia,serif;letter-spacing:.18em;color:var(--red);margin:4px 0 10px}
+.lseat{text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center;min-height:86px;justify-content:center}
+.lname{font:20px/1.2 "Alfa Slab One",Georgia,serif;color:var(--ink)}
+.lname.wait{font:italic 600 14px Archivo,sans-serif;color:var(--mut)}
+.warnt{color:var(--red);font-weight:700;font-size:13px;margin:8px 0 0}
+.okt{color:var(--teal);font-weight:800}
+.onbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;background:var(--paper);border:2px solid var(--ink);border-radius:8px;padding:5px 10px;margin:0 0 8px}
+.onbar .btn{margin-left:auto;min-height:30px;padding:3px 10px}
+.onme{background:var(--pc);color:#fff;font-weight:800;border-radius:20px;padding:2px 10px;border:2px solid var(--ink)}
+.ondot{width:8px;height:8px;border-radius:50%;background:#5fd37a;box-shadow:0 0 0 2px rgba(0,0,0,.2)}
+.ondot.bad{background:#e0a526}
+.codein{width:110px;font:22px "Alfa Slab One",Georgia,serif;letter-spacing:.15em;text-transform:uppercase;text-align:center}
 .slabel{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:10px 0 4px}
 .setup .stitle{border-bottom:3px double var(--ink);padding-bottom:8px;margin-bottom:10px}
 .setup .stitle h2{color:var(--red);font-size:24px;margin:0 0 2px}
@@ -185,6 +199,7 @@ details summary{cursor:pointer;font-weight:800}
 </head>
 <body>
 <div class="wrap" id="app"></div>
+<script src="online.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

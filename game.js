@@ -83,7 +83,7 @@ const inv0 = () => ({burger:0, pizza:0, soda:0, lemonade:0, beer:0});
 const N4 = [[1,0],[-1,0],[0,1],[0,-1]];
 let ENTERED = 0, G = null, UI = {}, SETUP = null, RUN = 0, C = {ver:-1};
 function later(fn, ms) { const id = RUN; setTimeout(() => { if (id === RUN) fn(); }, ms); }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} }
+function save() { if (typeof ONLINE !== 'undefined' && ONLINE && ONLINE.started) { onlineSaved(); return; } try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {} }
 function loadSave() { try { const s = localStorage.getItem(SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 function log(m, i) { G.log.push({r:G.round, m, i}); if (G.log.length > 300) G.log.shift(); }
 const P = i => G.players[i];
@@ -455,9 +455,10 @@ function step() {
   const ph = G.phase;
   if (ph === 'setupPlace' || ph === 'setupReserve' || ph === 'restructure' || ph === 'order' || ph === 'payday') {
     if (G.si >= G.seq.length) return nextPhase();
+    if (ph === 'restructure' && onlineActive()) { onlineRestructureStep(); return; }
     const p = P(G.seq[G.si]);
     if (ph === 'payday' && !needPayday(p)) { autoPayday(p, p.ai); G.si++; return step(); }
-    if (p.ai) later(() => { aiAct(p, ph); G.si++; save(); step(); }, AI_DELAY);
+    if (p.ai && (!onlineActive() || onlineRunner())) later(() => { aiAct(p, ph); G.si++; save(); step(); }, AI_DELAY);
     return;
   }
   if (ph === 'work') {
@@ -467,7 +468,7 @@ function step() {
       beginWork(p);
       if (!p.ai) { while (G.T.step < STEPS.length && !stepUseful(p, STEPS[G.T.step])) G.T.step++; if (G.T.step >= STEPS.length) return finishWork(); render(); }
     }
-    if (p.ai) later(() => { aiWork(p); finishWork(); }, AI_DELAY);
+    if (p.ai && (!onlineActive() || onlineRunner())) later(() => { aiWork(p); finishWork(); }, AI_DELAY);
   }
 }
 function advance() { G.si++; UI = {}; save(); step(); }
@@ -718,7 +719,7 @@ function endGame() {
   const rank = [...G.players].sort((a, b) => (b.cash - a.cash) || (G.order.indexOf(a.i) - G.order.indexOf(b.i)));
   log(`Game over. ${rank[0].name} wins with $${rank[0].cash}.`);
   for (const p of G.players) st(p).cash.push(p.cash);
-  G.report = buildReport(); saveHistory(G.report);
+  G.report = buildReport(); saveHistory(onlineActive() ? {...G.report, meSeat:ONLINE.seat} : G.report); if (onlineActive()) ONLINE.savedReport = true;
   save(); render(); window.scrollTo && window.scrollTo(0, 0);
 }
 
@@ -1083,7 +1084,7 @@ function coachHTML(p) {
 
 // ================================================================ UI ACTIONS (human)
 function uiSetAssign(u, v) { UI.assign[u] = v === 'beach' || v === 'ceo' ? v : +v; for (const k in UI.assign) if (UI.assign[k] === u && v !== 'ceo') UI.assign[k] = 'beach'; render(); }
-function uiStructDone() { const p = P(G.seq[G.si]); if (structCheck(p, UI.assign)) return; applyStructure(p, UI.assign); log(`${p.name} set up their company (${p.openSlots} open slots).`, p.i); advance(); }
+function uiStructDone() { const p = onlineActive() ? me() : P(G.seq[G.si]); if (structCheck(p, UI.assign)) return; if (onlineActive()) { onlineSubmitStruct(p, UI.assign); return; } applyStructure(p, UI.assign); log(`${p.name} set up their company (${p.openSlots} open slots).`, p.i); advance(); }
 function uiPickOrder(k) { const p = P(G.seq[G.si]); if (k in G.picks) return; G.picks[k] = p.i; log(`${p.name} takes turn position ${k + 1}`, p.i); advance(); }
 function uiReserve(v) { const p = P(G.seq[G.si]); p.reserve = v; advance(); }
 function uiHire(t) { hire(curP(), t); save(); render(); }
@@ -1161,7 +1162,7 @@ function uiPayDone() {
   payNow(p); advance();
 }
 function uiHandoff() { UI.handoff = false; UI.lastHuman = UI.who; render(); }
-function uiQuit() { RUN++; G = null; UI = {}; render(); }
+function uiQuit() { if (ONLINE) { const over = G && G.over; onlineLeave(); if (over) { try { localStorage.removeItem(ROOM_KEY); } catch (e) {} } return; } RUN++; G = null; UI = {}; render(); }
 
 // ================================================================ RENDER
 let ZOOM = null;
@@ -1174,6 +1175,7 @@ function uiZoom(d) {
 
 function activeHuman() {
   if (!G || G.over) return null;
+  if (onlineActive()) return onlineActiveHuman();
   const ph = G.phase;
   if (['setupPlace', 'setupReserve', 'restructure', 'order', 'payday'].includes(ph) && G.si < G.seq.length) { const p = P(G.seq[G.si]); return p.ai ? null : p; }
   if (ph === 'work' && G.ti < G.order.length) { const p = curP(); return p.ai ? null : p; }
@@ -1187,16 +1189,19 @@ function render() {
 function renderInner() {
   const app = $('#app'); if (!app) return;
   if (UI.viewReport) { app.innerHTML = `<div class="mast"><div><h1>Drive-Thru Dynasty</h1><div class="sub">Game report</div></div></div>` + reportHTML(UI.viewReport, true) + overlayHTML(); return; }
+  if (JOIN) { app.innerHTML = joinHTML(); return; }
+  if (ONLINE && !ONLINE.started) { app.innerHTML = lobbyHTML(); return; }
+  if (ONLINE && !G) { app.innerHTML = `<div class="mast"><div><h1>Drive-Thru Dynasty</h1><div class="sub">Room ${ONLINE.code}</div></div></div><div class="card"><span class="think">●</span> Connecting to the game…${ONLINE.err ? `<p class="warnt">${esc(ONLINE.err)}</p>` : ''}<button class="btn plain wide" style="margin-top:10px" onclick="onlineLeave()">Back to main menu</button></div>`; return; }
   if (!G && !ENTERED) { app.innerHTML = titleHTML(); return; }
   if (!G) { app.innerHTML = setupHTML(); return; }
   const hp = activeHuman();
   const humans = G.players.filter(p => !p.ai).length;
-  if (hp && humans > 1 && UI.lastHuman !== hp.i && !UI.handoff) { UI.handoff = true; UI.who = hp.i; }
+  if (hp && humans > 1 && !ONLINE && UI.lastHuman !== hp.i && !UI.handoff) { UI.handoff = true; UI.who = hp.i; }
   if (hp && G.phase === 'setupPlace' && !UI.mode) UI.mode = 'rest';
-  let h = mastHTML() + `<div class="players">${G.players.map(plHTML).join('')}</div>`;
+  let h = mastHTML() + onlineBadge() + `<div class="players">${G.players.map(plHTML).join('')}</div>`;
   h += `<div class="grid2"><div>${boardHTML()}${legendHTML()}</div><div>${panelHTML(hp)}${logHTML()}</div></div>`;
   h += fbarHTML() + overlayHTML();
-  app.innerHTML = h;
+  app.innerHTML = onlineStatusBar() + h;
 }
 function mastHTML() {
   const ph = {setupPlace:'Setup: restaurants', setupReserve:'Setup: reserve cards', restructure:'1 Restructuring', order:'2 Order of business', work:'3 Working 9 to 5', payday:'4–5 Dinner & payday', summary:'6–7 Marketing & clean-up', over:'Game over'}[G.phase];
@@ -1206,7 +1211,7 @@ function mastHTML() {
 function plHTML(p) {
   const cur = activeHuman() === p || (G.phase === 'work' && G.ti < G.order.length && curP() === p) || (G.seq && G.seq[G.si] === p.i && G.phase !== 'work');
   const pos = G.order.indexOf(p.i) + 1;
-  return `<div class="pl ${cur ? 'cur' : ''}" style="--pc:${p.color}" onclick="UI.view=${p.i};render()"><b>${esc(p.name)}</b>$${p.cash} · price $${price(p)} · #${pos}<br><span class="mut">${p.ai ? 'AI ' + p.level : 'Human'} · ${p.emps.length} staff · ${p.ms.length} milestones</span></div>`;
+  return `<div class="pl ${cur ? 'cur' : ''}" style="--pc:${p.color}" onclick="UI.view=${p.i};render()"><b>${esc(p.name)}</b>$${p.cash} · price $${price(p)} · #${pos}<br><span class="mut">${p.ai ? 'AI ' + p.level : onlineActive() && p.i === ONLINE.seat ? '<b>You</b>' : onlineActive() ? 'Friend' : 'Human'} · ${p.emps.length} staff · ${p.ms.length} milestones</span></div>`;
 }
 function legendHTML() {
   const sw = (g) => `<svg width="14" height="14" viewBox="-7 -7 14 14">${tokSVG(g, 0, 0, 6)}</svg>`;
@@ -1340,13 +1345,14 @@ function empRow(p, e, right) {
   return `<div class="emp"><div class="band" style="background:${col}"></div><div class="body"><span class="nm">${d.n}</span>${tags}<small>${abil(e.t, p)}${st}</small></div>${right ? `<div class="side">${right}</div>` : ''}</div>`;
 }
 function panelHTML(hp) {
-  let cp = hp; if (!cp && G.phase === 'summary') cp = G.players.find(x => !x.ai);
+  let cp = hp; if (!cp && G.phase === 'summary') cp = (onlineActive() && P(ONLINE.seat)) || G.players.find(x => !x.ai);
   const tip = G.coach && !UI.handoff && cp ? coachHTML(cp) : '';
   return tip + panelInner(hp);
 }
 function panelInner(hp) {
   if (G.phase === 'over') return overHTML();
   if (G.phase === 'summary') return summaryHTML();
+  if (!hp && onlineActive()) return onlineWaitHTML();
   if (!hp) {
     const who = G.phase === 'work' ? curP() : P(G.seq[G.si]);
     return `<div class="card"><span class="think">●</span> <b>${who ? esc(who.name) : ''}</b> (AI ${who ? who.level : ''}) is thinking…<div class="log" style="margin-top:6px">${G.log.slice(-6).map(l => `<div>${esc(l.m)}</div>`).join('')}</div></div>`;
@@ -1522,11 +1528,11 @@ function summaryHTML() {
   let h = dinnerHTML() + `<div class="card"><h2>End of turn ${S.round}</h2>`;
   h += G.players.map(p => { const pay = S.pay[p.i]; return `<div class="sale"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b> $${p.cash}${pay && pay.paid ? ` · paid $${pay.paid} salaries` : ''}${S.waste[p.i] ? ` · threw away ${S.waste[p.i]}` : ''}</div>`; }).join('');
   h += `<p class="mut">Campaigns added ${S.added} demand. Bank ${G.breaks >= 2 ? 'broke' : '$' + G.bank}.</p>`;
-  h += `<button class="btn red wide" onclick="startRound()">${G.players.every(p => p.ai) ? 'Next turn (auto)…' : 'Start next turn →'}</button></div>`;
+  h += `<button class="btn red wide" onclick="startRound()">${G.players.every(p => p.ai) ? 'Next turn (auto)…' : 'Start next turn →'}</button>${onlineActive() ? '<p class="mut" style="font-size:12px;margin:6px 0 0">Anyone can start the next turn.</p>' : ''}</div>`;
   return h;
 }
 function overHTML() {
-  if (!G.report) { G.report = buildReport(); saveHistory(G.report); save(); }
+  if (!G.report) { G.report = buildReport(); saveHistory(onlineActive() ? {...G.report, meSeat:ONLINE.seat} : G.report); if (onlineActive()) ONLINE.savedReport = true; save(); }
   return (G.summary ? dinnerHTML() : '') + reportHTML(G.report, false);
 }
 function overHTMLOld() {
@@ -1556,7 +1562,7 @@ function rulesHTML() {
 }
 function msOpenCount() { return Object.keys(MS).filter(k => !G.msTaken[k] && !G.players.some(p => has(p, k))).length; }
 function msBoardHTML() {
-  const me = activeHuman() || G.players.find(x => !x.ai);
+  const me = (onlineActive() && P(ONLINE.seat)) || activeHuman() || G.players.find(x => !x.ai);
   const rank = k => me && has(me, k) ? 0 : (!G.msTaken[k] && !G.players.some(p => has(p, k))) ? 1 : G.claimed[k] ? 2 : G.players.some(p => has(p, k)) ? 3 : 4;
   const keys = Object.keys(MS).map((k, i) => [k, i]).sort((a, b) => (rank(a[0]) - rank(b[0])) || (a[1] - b[1])).map(x => x[0]);
   let lastR = -1;
@@ -1579,7 +1585,7 @@ function overlayHTML() {
   if (UI.msv) return `<div class="ovl" onclick="if(event.target===this){UI.msv=0;render()}"><div class="card">${msBoardHTML()}<button class="btn wide" onclick="UI.msv=0;render()">Close</button></div></div>`;
   if (UI.stats) return `<div class="ovl" onclick="if(event.target===this){UI.stats=0;render()}"><div class="card rep"><h2>Stats</h2>${liveStatsHTML()}<button class="btn wide" onclick="UI.stats=0;render()">Close</button></div></div>`;
   if (UI.rules) return `<div class="ovl" onclick="if(event.target===this){UI.rules=0;render()}"><div class="card">${rulesHTML()}<button class="btn wide" onclick="UI.rules=0;render()">Close</button></div></div>`;
-  if (UI.menu) return `<div class="ovl" onclick="if(event.target===this){UI.menu=0;render()}"><div class="card"><h2>Menu</h2><p class="mut">The game saves automatically on this device.</p><button class="btn ${G.coach ? 'teal' : 'plain'} wide" onclick="G.coach=!G.coach;UI.coachHide=0;save();render()">Strategy coach: ${G.coach ? 'On' : 'Off'}</button><button class="btn wide" onclick="UI.menu=0;render()">Back to game</button><button class="btn red wide" onclick="uiQuit()">Quit to main menu</button></div></div>`;
+  if (UI.menu) return `<div class="ovl" onclick="if(event.target===this){UI.menu=0;render()}"><div class="card"><h2>Menu</h2><p class="mut">${onlineActive() ? `Online room ${ONLINE.code}. The game is saved on the server; you can leave and rejoin from the title page.` : 'The game saves automatically on this device.'}</p><button class="btn ${G.coach ? 'teal' : 'plain'} wide" onclick="G.coach=!G.coach;UI.coachHide=0;save();render()">Strategy coach: ${G.coach ? 'On' : 'Off'}</button><button class="btn wide" onclick="UI.menu=0;render()">Back to game</button>${onlineActive() ? `<button class="btn teal wide" onclick="shareRoom()">Invite link for room ${ONLINE.code}</button><button class="btn red wide" onclick="onlineLeave()">Leave (rejoin any time)</button>` : `<button class="btn red wide" onclick="uiQuit()">Quit to main menu</button>`}</div></div>`;
   if (UI.view != null) {
     const p = P(UI.view), hp = activeHuman();
     const seeRes = G.reserveShown || (hp === p) || (hp && has(hp, 'cash20'));
@@ -1620,6 +1626,8 @@ function titleHTML() {
     <p class="ttag">Hire the crew. Run the ads. Undercut the competition.<br>The fast-food empire game for 2 to 4 tycoons.</p>
     <button class="btn tenter" onclick="ENTERED=1;render();window.scrollTo&&window.scrollTo(0,0)">Come on in</button>
     ${sv && !sv.over ? `<button class="btn teal tsub" onclick="ENTERED=1;resume()">Continue saved game · turn ${sv.round || 1}</button>` : ''}
+    ${storedRoom() ? `<button class="btn teal tsub" onclick="onlineRejoin()">Rejoin online room ${esc(storedRoom().code)}</button>` : ''}
+    <button class="btn plain tsub" onclick="openJoin('')">Join a friend's online game</button>
     ${H.length ? `<button class="btn plain tsub" onclick="ENTERED=1;UI.histOpen=1;render()">Past results (${H.length})</button>` : ''}
     <div class="tfine">Human or computer players · Strategy coach for new players · Saves on this device</div>
   </div></div>`;
@@ -1627,21 +1635,29 @@ function titleHTML() {
 function setupHTML() {
   const S = SETUP, sv = loadSave();
   let h = `<div class="hero"><h1>Drive-Thru<br><span>Dynasty</span></h1><p>Build a burger-and-pizza empire one employee at a time.</p></div>`;
+  if (UI.notice) h += `<div class="card warn">${esc(UI.notice)}</div>`;
   if (sv && !sv.over) h += `<button class="btn teal wide" onclick="resume()">Continue saved game (turn ${sv.round || 1})</button>`;
+  { const rm = storedRoom(); if (rm) h += `<button class="btn teal wide" onclick="onlineRejoin()">Rejoin online room ${esc(rm.code)}</button>`; }
+  h += `<button class="btn plain wide" onclick="openJoin('')">Join a friend's online game</button>`;
   const seg = (opts, cur, fn, cls = '') => `<div class="seg ${cls}">${opts.map(([v, l, sub]) => `<button class="${v === cur ? 'on' : ''}" onclick="${fn(v)}">${l}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
   h += `<div class="card setup"><div class="stitle"><h2>Open a new franchise</h2><span class="mut">Pick your table and who's running each chain.</span></div>`;
-  h += `<div class="countrow"><span class="slabel">Table for</span>${seg([[2, '2'], [3, '3'], [4, '4']], S.n, v => `SETUP.n=${v};render()`, 'count')}</div>`;
+  h += `<div class="countrow"><span class="slabel">Play</span>${seg([[0, 'On this device'], [1, 'Online']], SETUP.online ? 1 : 0, v => `SETUP.online=${v};${v ? 'SETUP.p[1].ai=false;' : ''}render()`, 'count wide2')}</div>`;
+  if (SETUP.online) h += `<p class="mut" style="font-size:12px;margin:6px 0 0">Each friend plays on their own phone or computer. You'll get a room code to send them.</p>`;
+  h += `<div class="countrow" style="margin-top:10px"><span class="slabel">Table for</span>${seg([[2, '2'], [3, '3'], [4, '4']], S.n, v => `SETUP.n=${v};render()`, 'count')}</div>`;
   h += `<div class="seats">`;
   for (let i = 0; i < S.n; i++) {
     const p = S.p[i];
+    if (SETUP.online && i > 0 && !p.ai) { h += `<div class="seat" style="--pc:${PCOL[i]}"><div class="badgeband"><span>Open seat</span><span class="seatno">Chain ${i + 1}</span></div>
+      <div class="seatbody"><div class="lname wait">A friend joins here</div>${seg([[0, 'Friend'], [1, 'Computer']], 0, v => `SETUP.p[${i}].ai=${v ? 'true' : 'false'};render()`, 'pc')}<div class="humnote">They pick their name when they join.</div></div></div>`; continue; }
     h += `<div class="seat" style="--pc:${PCOL[i]}"><div class="badgeband"><span>Hello, my name is</span><span class="seatno">Chain ${i + 1}</span></div>
       <div class="seatbody"><input type="text" class="badgename" maxlength="14" value="${esc(p.name)}" aria-label="Name for chain ${i + 1}" oninput="SETUP.p[${i}].name=this.value">
-      ${seg([[0, 'Human'], [1, 'Computer']], p.ai ? 1 : 0, v => `SETUP.p[${i}].ai=${v ? 'true' : 'false'};render()`, 'pc')}
-      ${p.ai ? `<div class="slabel">Skill</div>${seg([['easy', 'Easy', 'trainee'], ['medium', 'Medium', 'manager'], ['hard', 'Hard', 'tycoon']], p.level, v => `SETUP.p[${i}].level='${v}';render()`, 'pc lv')}` : `<div class="humnote">You'll play this chain.</div>`}</div></div>`;
+      ${SETUP.online && i === 0 ? '' : seg([[0, SETUP.online ? 'Friend' : 'Human'], [1, 'Computer']], p.ai ? 1 : 0, v => `SETUP.p[${i}].ai=${v ? 'true' : 'false'};render()`, 'pc')}
+      ${SETUP.online && i === 0 ? `<div class="humnote">You · host</div>` : p.ai ? `<div class="slabel">Skill</div>${seg([['easy', 'Easy', 'trainee'], ['medium', 'Medium', 'manager'], ['hard', 'Hard', 'tycoon']], p.level, v => `SETUP.p[${i}].level='${v}';render()`, 'pc lv')}` : `<div class="humnote">You'll play this chain.</div>`}</div></div>`;
   }
   h += `</div>`;
   h += `<div class="coachrow"><div><b>Strategy coach</b><div class="mut">Short tips each step to learn the game and its strategy.</div></div>${seg([[1, 'On'], [0, 'Off']], SETUP.coach ? 1 : 0, v => `SETUP.coach=${v ? 'true' : 'false'};render()`)}</div>`;
-  h += `<button class="btn red wide big" onclick="newGame(SETUP.p.slice(0,SETUP.n).map(p=>({...p})))">Open for business</button></div>`;
+  if (SETUP.online) h += `<button class="btn red wide big" ${UI.creating ? 'disabled' : ''} onclick="onlineCreate()">${UI.creating ? 'Creating room…' : 'Create online room'}</button>${UI.onErr ? `<p class="warnt">${esc(UI.onErr)}</p>` : ''}</div>`;
+  else h += `<button class="btn red wide big" onclick="newGame(SETUP.p.slice(0,SETUP.n).map(p=>({...p})))">Open for business</button></div>`;
   h += historyHTML();
   h += `<details class="card"><summary>Rules</summary>${rulesHTML()}</details>`;
   return h;
@@ -1714,7 +1730,7 @@ function buildReport() {
   const R = {v:1, id:Date.now().toString(36) + rnd(1e6).toString(36), date:new Date().toISOString().slice(0, 10), rounds:G.round, breaks:G.breakRounds || [], n:G.n,
     players:order.map((p, k) => {
       const t = st(p);
-      return {name:p.name, ai:p.ai, level:p.level, color:p.color, cash:p.cash, rank:k + 1, rests:G.rests.filter(r => r.o === p.i).length, staff:p.emps.length - 1,
+      return {seat:p.i, name:p.name, ai:p.ai, level:p.level, color:p.color, cash:p.cash, rank:k + 1, rests:G.rests.filter(r => r.o === p.i).length, staff:p.emps.length - 1,
         ms:Object.keys(t.msR).sort((a, b) => t.msR[a] - t.msR[b]).map(k2 => [k2, t.msR[k2]]),
         s:{sales:t.sales, wt:t.wt, cfo:t.cfo, paid:t.paid, served:t.served, items:t.items, hires:t.hires, trains:t.trains, camps:t.camps, fired:t.fired, waste:t.waste, first:t.firstSale, best:t.bestDinner},
         series:t.cash};
@@ -1811,7 +1827,8 @@ function reportHTML(R, shared) {
   h += `<h3>Cash by turn</h3>${cashChartSVG(R)}<div class="legend">${R.players.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join('')}</div>`;
   h += `<h3>Stats</h3>${statsTableHTML(R)}`;
   h += `<h3>Milestones</h3>${R.players.map(p => `<div class="sale"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>: ${p.ms.length ? p.ms.map(([k, r]) => `${MS[k] ? MS[k].n : k} <span class="mut">(t${r})</span>`).join(', ') : '<span class="mut">none</span>'}</div>`).join('')}`;
-  const focus = R.players.filter(p => !p.ai);
+  const mySeat = R.meSeat != null ? R.meSeat : (onlineActive() ? ONLINE.seat : null);
+  const focus = mySeat != null && R.players.some(p => p.seat === mySeat) ? R.players.filter(p => p.seat === mySeat) : R.players.filter(p => !p.ai);
   for (const p of (focus.length ? focus : [R.players[0]])) h += `<div class="tip" style="margin-top:12px"><b class="tt">Rundown · ${esc(p.name)}</b><ul>${p.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
   h += `<div class="row" style="margin-top:10px"><button class="btn teal" onclick="shareReport()">Share results</button><button class="btn plain" onclick="copySummary()">Copy summary</button></div><div id="shareout" class="mut" style="margin-top:6px;word-break:break-all"></div>`;
   h += shared ? `<button class="btn red wide" onclick="history.replaceState(null,'',location.pathname);UI={};render()">Play Drive-Thru Dynasty</button>` : `<button class="btn red wide" onclick="uiQuit()">New game</button>`;
@@ -1881,5 +1898,6 @@ SETUP = {n:4, coach:true, p:[{name:'You', ai:false, level:'medium'}, {name:'Bett
 let rT; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (G || UI.viewReport) render(); }, 150); });
 render();
 openSharedFromHash();
+onlineBoot();
 cloudSync();
-window.addEventListener('hashchange', openSharedFromHash);
+window.addEventListener('hashchange', () => { openSharedFromHash(); onlineBoot(); });

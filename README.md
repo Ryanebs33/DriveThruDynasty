@@ -12,3 +12,8 @@ Live: https://drive-thru-dynasty.vercel.app
 Static site, no build step. Games save in the browser's local storage.
 
 Changes pushed to `main` deploy automatically to Vercel.
+
+## Online play
+`online.js` + `api/room.js`. A host creates a room (4-character code); friends join on their own devices.
+Game state is kept in Upstash Redis (connected to the Vercel project) and every device polls for changes.
+The host's device plays the computer players; restructuring is handed in secretly and revealed together.
