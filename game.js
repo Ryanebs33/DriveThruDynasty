@@ -445,7 +445,7 @@ function newGame(cfg) {
   G.order = shuffle(G.players.map(p => p.i));
   G.seq = [...G.order].reverse(); G.si = 0;
   log(`Turn order was drawn at random: ${G.order.map(i => P(i).name).join(', ')}. The bank holds $${G.bank}. Everyone starts with $0.`);
-  for (const p of G.players) p.focus = Math.random() < .5 ? 'burger' : 'pizza';
+  for (const p of G.players) { p.focus = Math.random() < .5 ? 'burger' : 'pizza'; if (p.ai) { p.style = pickStyle(p); if (Math.random() < .35) p.pivotAt = 5 + rnd(5); } }
   save(); step();
 }
 // central dispatcher: works out whose input is needed next
@@ -495,6 +495,7 @@ function startRound() {
   if (G.phase !== 'summary' && G.phase !== 'setupReserve') return;
   G.round++;
   if (G.nextCeo) { G.ceoSlots = G.nextCeo; G.nextCeo = null; log(`CEOs now have ${G.ceoSlots} slots.`); for (const p of G.players) p.assign = null; }
+  for (const p of G.players) if (p.ai && p.pivotAt === G.round) { p.pivoted = G.round; p.style0 = p.style; p.style = pickStyle(p, p.style); }
   G.summary = null; G.phase = 'restructure'; G.seq = [...G.order]; G.si = 0;
   for (const p of G.players) p.recDisc = 0;
   log(`— Turn ${G.round} —`);
@@ -724,10 +725,31 @@ function endGame() {
 }
 
 // ================================================================ AI
+// Each computer player picks a game plan, and may change it partway through,
+// so they don't play the same way every game.
+const STYLES = {
+  // a: extra hiring pull per entry role [bonus, stop once this many in that line, from turn]
+  // t: extra pull when choosing what to train someone into
+  balanced:{label:'Balanced', a:{}, t:{}},
+  marketing:{label:'Marketing blitz', a:{mkt:[4, 5, 1]}, t:{campmgr:3, brandmgr:3, branddir:3}, camp:.6},
+  chain:{label:'Restaurant chain', a:{mt:[3, 4, 1]}, t:{jvp:2, local:4.5, vp:1.5, regional:4}},
+  discount:{label:'Price cutter', a:{pricing:[5, 3, 1], mt:[1.5, 3, 2]}, t:{discount:4.5, jvp:1.5}},
+  luxury:{label:'Luxury and gardens', a:{mt:[3, 3, 1], waitress:[3.5, 3, 2]}, t:{luxury:5, nbd:3.5}, noCut:1},
+  drinks:{label:'Drinks empire', a:{errand:[4.5, 3, 1]}, t:{cart:3.5, truck:3.5, zep:3}},
+  staff:{label:'Big company', a:{recruit:[3, 3, 1], trainer:[3, 3, 1], mt:[2, 4, 2]}, t:{recmgr:3, hrdir:3, coach:3, guru:2.5, vp:1}},
+};
+function pickStyle(p, not) {
+  const ks = Object.keys(STYLES).filter(k => k !== not);
+  if (p.level === 'easy') return ks[rnd(ks.length)];
+  const w = ks.map(k => k === 'balanced' ? 2 : 1), tot = w.reduce((a, b) => a + b, 0);
+  let r = Math.random() * tot; for (let i = 0; i < ks.length; i++) { r -= w[i]; if (r < 0) return ks[i]; } return ks[0];
+}
+const sty = p => STYLES[p.style] || STYLES.balanced;
+const styK = p => ({easy:1, medium:.85, hard:.5})[p.level] || .85; // how strongly the plan bends decisions
 function aiAct(p, ph) {
   const lv = p.level;
   if (ph === 'setupPlace') { const s = aiRestSpot(p, lv, setupFilter, 99); if (s) placeRestaurant(p, s.x, s.y, s.ent, false); return; }
-  if (ph === 'setupReserve') { p.reserve = lv === 'easy' ? [100, 200, 300][rnd(3)] : lv === 'medium' ? 200 : (Math.random() < .5 ? 200 : 300); return; }
+  if (ph === 'setupReserve') { const r = Math.random(); p.reserve = lv === 'easy' ? [100, 200, 300][rnd(3)] : ['chain', 'staff'].includes(p.style) ? (r < .7 ? 300 : 200) : p.style === 'marketing' ? (r < .3 ? 100 : 200) : (r < .15 ? 100 : r < .7 ? 200 : 300); return; }
   if (ph === 'restructure') { applyStructure(p, aiStructure(p, lv)); return; }
   if (ph === 'order') { const free = [...Array(G.n).keys()].find(k => !(k in G.picks)); G.picks[free] = p.i; log(`${p.name} takes turn position ${free + 1}`, p.i); return; }
   if (ph === 'payday') { autoPayday(p, true); return; }
@@ -839,6 +861,9 @@ function aiHireChoice(p, lv) {
     waitress: g('waitress') < 1 && r >= 3 ? 4 : (g('waitress') < 2 && r >= 5 ? 2 : 0),
     pricing: g('pricing', 'discount') < 1 && r >= 2 ? (lv === 'hard' ? 4 : 2) : 0
   };
+  const S = sty(p), line = t => p.emps.filter(e => E[e.t].line === E[t].line).length;
+  for (const t in S.a) { const [b, cap, from] = S.a[t]; if (t in w && r >= from && line(t) < cap) w[t] = Math.max(w[t], 0) + b * styK(p); }
+  if (S.noCut) w.pricing = 0;
   let best = null;
   for (const t in w) { if (!canTake(p, t) || w[t] <= 0) continue; const s = w[t] + Math.random() * AIL[lv].noise; if (!best || s > best.s) best = {t, s}; }
   return best && best.t;
@@ -882,6 +907,7 @@ function aiTrainChoice(p, lv) {
       case 'luxury': v = lv === 'hard' && r > 5 ? 2.5 : .5; break;
     }
     if (!discOK && newSal && G.round < 3) v -= 1;
+    v += (sty(p).t[o.to] || 0) * styK(p);
     v += Math.random() * AIL[lv].noise;
     if (!best || v > best.v) best = {...o, v};
   }
@@ -903,7 +929,7 @@ function aiRestSpot(p, lv, filter, maxD) {
       v += w;
     }
     for (const sr of G.drinks) { const x = distTo(d, [[sr.x, sr.y]]); if (x <= 2) v += .5 / (1 + x); }
-    v += Math.random() * (lv === 'hard' ? .05 : .5);
+    v += Math.random() * (lv === 'hard' ? (G.round ? .05 : .2) : .5);
     if (!best || v > best.v) best = {x:s.x, y:s.y, ent:{x:ex, y:ey}, v};
   }
   return best;
@@ -924,7 +950,7 @@ function aiCampaign(p, lv, e) {
     const t = tl[0], sq = campSquares(p, d.range);
     for (const [x, y] of sq) { const hs = campHouses({type, x, y}); if (!hs.length) continue; for (const g of goods) tryOpt(t.no, type, g, {x, y}, hs); }
   }
-  if (!best || best.s < (lv === 'hard' ? .05 : .25)) return null;
+  if (!best || best.s < (lv === 'hard' ? .05 : .25) * (sty(p).camp || 1)) return null;
   return {...best, dur:d.dur};
 }
 function aiWork(p) {
@@ -1730,7 +1756,7 @@ function buildReport() {
   const R = {v:1, id:Date.now().toString(36) + rnd(1e6).toString(36), date:new Date().toISOString().slice(0, 10), rounds:G.round, breaks:G.breakRounds || [], n:G.n,
     players:order.map((p, k) => {
       const t = st(p);
-      return {seat:p.i, name:p.name, ai:p.ai, level:p.level, color:p.color, cash:p.cash, rank:k + 1, rests:G.rests.filter(r => r.o === p.i).length, staff:p.emps.length - 1,
+      return {seat:p.i, name:p.name, ai:p.ai, style:p.ai ? (p.style0 ? `${sty({style:p.style0}).label}, then ${sty(p).label} from turn ${p.pivoted}` : sty(p).label) : null, level:p.level, color:p.color, cash:p.cash, rank:k + 1, rests:G.rests.filter(r => r.o === p.i).length, staff:p.emps.length - 1,
         ms:Object.keys(t.msR).sort((a, b) => t.msR[a] - t.msR[b]).map(k2 => [k2, t.msR[k2]]),
         s:{sales:t.sales, wt:t.wt, cfo:t.cfo, paid:t.paid, served:t.served, items:t.items, hires:t.hires, trains:t.trains, camps:t.camps, fired:t.fired, waste:t.waste, first:t.firstSale, best:t.bestDinner},
         series:t.cash};
@@ -1808,8 +1834,8 @@ function cashChartSVG(R) {
   }
   return o + '</svg>';
 }
-function statsTableHTML(R) {
-  const rows = [['Final cash', p => '$' + p.cash], ['Food & drink sales', p => '$' + p.s.sales], ['Waitress income', p => '$' + p.s.wt], ['CFO bonus', p => '$' + p.s.cfo], ['Salaries paid', p => '$' + p.s.paid],
+function statsTableHTML(R, final = true) {
+  const rows = [...(final && R.players.some(p => p.style) ? [['Game plan', p => p.style ? esc(p.style) : '—']] : []), ['Final cash', p => '$' + p.cash], ['Food & drink sales', p => '$' + p.s.sales], ['Waitress income', p => '$' + p.s.wt], ['CFO bonus', p => '$' + p.s.cfo], ['Salaries paid', p => '$' + p.s.paid],
     ['Houses served', p => p.s.served], ['Burgers / pizzas sold', p => `${p.s.items.burger} / ${p.s.items.pizza}`], ['Drinks sold', p => p.s.items.soda + p.s.items.lemonade + p.s.items.beer],
     ['Best dinner', p => '$' + p.s.best], ['First sale', p => p.s.first ? 'Turn ' + p.s.first : '—'], ['Campaigns', p => campTotal(p.s.camps)], ['Restaurants', p => p.rests],
     ['Hires / trainings', p => `${p.s.hires} / ${p.s.trains}`], ['Staff at end', p => p.staff], ['Let go', p => p.s.fired], ['Items thrown away', p => p.s.waste], ['Milestones', p => p.ms.length]];
@@ -1817,7 +1843,7 @@ function statsTableHTML(R) {
 }
 function liveStatsHTML() {
   let R; try { R = buildReport(); } catch (e) { return '<p class="mut">Stats will appear once the first turn is under way.</p>'; }
-  return `<p class="mut">Live standings after ${G.round || 0} turn${G.round === 1 ? '' : 's'}, highest cash first. The full report with a rundown comes at game end.</p><h3>Cash by turn</h3>${cashChartSVG(R)}<div class="legend">${R.players.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join('')}</div><h3>Stats</h3>${statsTableHTML(R)}`;
+  return `<p class="mut">Live standings after ${G.round || 0} turn${G.round === 1 ? '' : 's'}, highest cash first. The full report with a rundown comes at game end.</p><h3>Cash by turn</h3>${cashChartSVG(R)}<div class="legend">${R.players.map(p => `<span><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join('')}</div><h3>Stats</h3>${statsTableHTML(R, false)}`;
 }
 function reportHTML(R, shared) {
   const me = R.players.find(p => !p.ai);
